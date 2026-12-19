@@ -37,6 +37,8 @@ checksum:
 
 changelog:
   use: github
+  # The default format falls back to the author email.
+  format: "{{ .SHA }}: {{ .Message }}"
 
 release:
   prerelease: auto
