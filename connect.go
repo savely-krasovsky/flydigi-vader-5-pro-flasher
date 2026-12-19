@@ -21,7 +21,8 @@ const (
 	productID = 0x2401
 )
 
-// Each supported system provides findDevice, openHID, lockDevice and processes.
+// Each supported system provides findDevice, openHID, prepareLoader, lockDevice
+// and processes.
 
 // usbDevice is the physical USB device that owns the HID interfaces.
 // The location names the port and must stay the same after a restart.
@@ -166,11 +167,12 @@ func runConnected(ctx context.Context, o options, img *image) error {
 	defer release()
 
 	u := updater{
-		discover:   discover,
-		open:       openDevice,
-		ensureIdle: ensureIdle,
-		confirm:    confirm,
-		out:        os.Stdout,
+		discover:      discover,
+		open:          openDevice,
+		prepareLoader: prepareLoader,
+		ensureIdle:    ensureIdle,
+		confirm:       confirm,
+		out:           os.Stdout,
 	}
 
 	return u.run(ctx, img, o.cmd == "flash" && !o.dry)

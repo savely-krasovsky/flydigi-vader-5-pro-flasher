@@ -34,60 +34,82 @@ func findDevice() (usbDevice, []hid.DeviceInfo, error) {
 	return d, infos, err
 }
 
-// findUSB also maps each composite interface to its USB device.
-func findUSB() (d usbDevice, parents map[string]string, err error) {
-	parents = make(map[string]string)
-
+// eachUSB visits every present USB device with its ID in upper case.
+func eachUSB(visit func(windows.DevInfo, *windows.DevInfoData, string) error) error {
 	set, err := windows.SetupDiGetClassDevsEx(nil, "USB", 0, windows.DIGCF_PRESENT|windows.DIGCF_ALLCLASSES, 0, "")
 	if err != nil {
-		return d, nil, err
+		return err
 	}
 	defer set.Close()
 
 	for i := 0; ; i++ {
 		info, err := set.EnumDeviceInfo(i)
 		if errors.Is(err, windows.ERROR_NO_MORE_ITEMS) {
-			break
+			return nil
 		}
 
 		if err != nil {
-			return d, nil, err
+			return err
 		}
 
 		id, err := set.DeviceInstanceID(info)
 		if err != nil {
-			return d, nil, err
+			return err
 		}
 
-		id = strings.ToUpper(id)
+		if err := visit(set, info, strings.ToUpper(id)); err != nil {
+			return err
+		}
+	}
+}
+
+// locationPath names the USB port of a device.
+func locationPath(set windows.DevInfo, info *windows.DevInfoData) (string, error) {
+	v, err := set.DeviceRegistryProperty(info, windows.SPDRP_LOCATION_PATHS)
+	if err != nil {
+		return "", fmt.Errorf("USB location: %w", err)
+	}
+
+	paths, ok := v.([]string)
+	if !ok || len(paths) == 0 || paths[0] == "" {
+		return "", errors.New("missing USB location")
+	}
+
+	return paths[0], nil
+}
+
+// findUSB also maps each composite interface to its USB device.
+func findUSB() (d usbDevice, parents map[string]string, err error) {
+	parents = make(map[string]string)
+
+	err = eachUSB(func(set windows.DevInfo, info *windows.DevInfoData, id string) error {
 		switch {
 		case strings.HasPrefix(id, usbID+"\\"):
 			if d.id != "" {
-				return d, nil, errors.New("multiple F5 USB devices, connect only one cable or receiver")
+				return errors.New("multiple F5 USB devices, connect only one cable or receiver")
 			}
 
 			d.id = id
 
-			v, err := set.DeviceRegistryProperty(info, windows.SPDRP_LOCATION_PATHS)
-			if err != nil {
-				return d, nil, fmt.Errorf("USB location: %w", err)
-			}
+			var err error
 
-			paths, ok := v.([]string)
-			if !ok || len(paths) == 0 || paths[0] == "" {
-				return d, nil, errors.New("missing USB location")
-			}
+			d.location, err = locationPath(set, info)
 
-			d.location = paths[0]
+			return err
 		case strings.HasPrefix(id, usbID+"&MI_"):
 			v, err := windows.SetupDiGetDeviceProperty(set, info, &parentKey)
 			if err != nil {
-				return d, nil, fmt.Errorf("USB interface parent: %w", err)
+				return fmt.Errorf("USB interface parent: %w", err)
 			}
 
 			parent, _ := v.(string)
 			parents[id] = strings.ToUpper(parent)
 		}
+
+		return nil
+	})
+	if err != nil {
+		return d, nil, err
 	}
 
 	if d.id == "" {

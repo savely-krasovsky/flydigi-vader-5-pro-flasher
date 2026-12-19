@@ -16,8 +16,22 @@ type target string
 const (
 	rf       target = "rf"
 	dongle   target = "dongle"
+	mainChip target = "main"
 	slotSize        = 64 * 1024
+
+	// The Main firmware runs at mainBase. The spare slot starts at 0x08040000.
+	mainBase  = 0x08005000
+	mainLimit = 0x3b000
 )
+
+// connection is the USB attachment that can update the target.
+func (t target) connection() target {
+	if t == mainChip {
+		return rf
+	}
+
+	return t
+}
 
 var le = binary.LittleEndian
 
@@ -44,7 +58,7 @@ func readImage(path string) (*image, error) {
 		return nil, errors.New("expected a regular firmware file")
 	}
 
-	b, err := io.ReadAll(io.LimitReader(f, slotSize+1))
+	b, err := io.ReadAll(io.LimitReader(f, mainLimit+1))
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +84,45 @@ func otaDescriptor(t target) []byte {
 var f5Device = []byte{18, 1, 0, 2, 0, 0, 0, 8, 0xd7, 0x37, 0x01, 0x24}
 var f5Config = []byte{0x06, 0xa0, 0xff, 0x09, 1, 0xa1, 1, 0x09, 3, 0x15, 0, 0x26, 0xff, 0, 0x75, 8, 0x95, 32, 0x81, 2, 0x09, 5, 0x15, 0, 0x26, 0xff, 0, 0x75, 8, 0x95, 32, 0x91, 2, 0xc0}
 
+// The settings key is specific to the F5. Other Flydigi controllers use the
+// same loader, and older F5 releases lack the protocol of this program.
+var f5Main = []byte("f5.device_id_for_ip\x00")
+
 func parseImage(b []byte) (*image, error) {
+	// A Main image starts with the initial stack pointer in SRAM.
+	if len(b) >= 12 && string(b[6:12]) != "\x5d\x02KNLT" && le.Uint32(b)>>16 == 0x2000 {
+		return parseMain(b)
+	}
+
+	return parseTelink(b)
+}
+
+// parseMain checks a raw Cortex-M image. It carries no length or checksum.
+func parseMain(b []byte) (*image, error) {
+	if len(b) > mainLimit || len(b)%2 != 0 {
+		return nil, fmt.Errorf("invalid Main image size %d (even, maximum %d bytes)", len(b), mainLimit)
+	}
+
+	stack, reset := le.Uint32(b), le.Uint32(b[4:])
+	if stack%4 != 0 || reset&1 == 0 || reset < mainBase+8 || reset >= mainBase+uint32(len(b)) {
+		return nil, errors.New("invalid Main vector table")
+	}
+
+	if !bytes.Contains(b, f5Main) {
+		return nil, errors.New("not a supported Vader 5 Pro Main image")
+	}
+
+	// Without its loader the installed image could not be updated again.
+	for _, d := range [][]byte{loaderDevice, loaderConfig, loaderDescriptor} {
+		if !bytes.Contains(b, d) {
+			return nil, errors.New("image has no Main USB loader")
+		}
+	}
+
+	return &image{mainChip, b, crcMPEG2(b), sha256.Sum256(b)}, nil
+}
+
+func parseTelink(b []byte) (*image, error) {
 	if len(b) < 36 || len(b) > slotSize || len(b)%16 != 4 {
 		return nil, fmt.Errorf("invalid F5 image size %d (maximum %d bytes)", len(b), slotSize)
 	}
