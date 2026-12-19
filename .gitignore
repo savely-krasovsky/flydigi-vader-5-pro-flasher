@@ -1,0 +1,9 @@
+/flydigi-vader-5-pro-flasher
+/flydigi-vader-5-pro-flasher.exe
+/*.test.exe
+/*.bin
+/*.tsv
+/coverage.out
+/.idea/
+/dist/
+/vaderfw.exe

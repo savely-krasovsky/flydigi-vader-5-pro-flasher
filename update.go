@@ -1,0 +1,180 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+// Keep the update sequence independent of the system HID and console APIs.
+type updater struct {
+	discover   func() (attachment, error)
+	open       func(attachment) (*session, error)
+	ensureIdle func() error
+	confirm    func(*image) error
+	out        io.Writer
+}
+
+func (u *updater) checkBinding(a attachment) error {
+	now, err := u.discover()
+	if err != nil {
+		return err
+	}
+
+	if now != a {
+		return errors.New("USB attachment changed")
+	}
+
+	return nil
+}
+
+func (u *updater) identify(ctx context.Context, s *session) (identity, error) {
+	if err := u.checkBinding(s.attachment); err != nil {
+		return identity{}, err
+	}
+
+	id, err := probe(ctx, s)
+	if err != nil {
+		return id, err
+	}
+
+	return id, u.checkBinding(s.attachment)
+}
+
+// Recheck the same open handles after the user has reviewed the plan.
+func (u *updater) commit(ctx context.Context, s *session, first identity, img *image) error {
+	if err := u.ensureIdle(); err != nil {
+		return err
+	}
+
+	id, err := u.identify(ctx, s)
+	if err != nil {
+		return err
+	}
+
+	if id != first {
+		return errors.New("device, active image or paired controller changed before update")
+	}
+
+	fmt.Fprintln(u.out, "Starting OTA. Do not disconnect the device.")
+
+	if err := s.program(ctx, img, u.out); err != nil {
+		return fmt.Errorf("%w. Device state is uncertain. Keep power connected and do not retry automatically", err)
+	}
+
+	return nil
+}
+
+func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, img *image) (identity, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+
+	var last error
+
+	for {
+		select {
+		case <-ctx.Done():
+			return identity{}, fmt.Errorf("could not verify the installed image after restart (%v): %w", last, ctx.Err())
+		case <-time.After(time.Second):
+		}
+
+		a, err := u.discover()
+		if err != nil {
+			last = err
+			continue
+		}
+
+		if a.location != old.location || a.kind != old.kind {
+			return identity{}, errors.New("different USB port or target after restart")
+		}
+
+		s, err := u.open(a)
+		if err != nil {
+			last = err
+			continue
+		}
+
+		got, err := u.identify(ctx, s)
+		s.close()
+
+		if err != nil {
+			last = err
+			continue
+		}
+
+		if got.uid != id.uid || got.main != id.main {
+			return identity{}, errors.New("board identity or Main version changed after restart")
+		}
+
+		if got.crc != img.crc {
+			last = fmt.Errorf("active CRC %08x, expected %08x", got.crc, img.crc)
+			continue
+		}
+
+		return got, nil
+	}
+}
+
+func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error {
+	a, err := u.discover()
+	if err != nil {
+		return err
+	}
+
+	if img != nil && img.target != a.kind {
+		return fmt.Errorf("connected %s, requested %s", a.kind, img.target)
+	}
+
+	s, err := u.open(a)
+	if err != nil {
+		return err
+	}
+	defer s.close()
+
+	id, err := u.identify(ctx, s)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s, %s %s, active CRC %08x\n", a.location, version(id.main), a.kind, version(id.version), id.crc)
+
+	if img == nil {
+		return nil
+	}
+
+	if img.crc == id.crc {
+		fmt.Fprintln(u.out, "Active image CRC already matches. No update requested.")
+		return nil
+	}
+
+	if !writeEnabled {
+		fmt.Fprintf(u.out, "Dry run: would update %s, CRC %08x -> %08x. No update requested.\n", img.target, id.crc, img.crc)
+		return nil
+	}
+
+	if err := u.ensureIdle(); err != nil {
+		return err
+	}
+
+	if err := u.confirm(img); err != nil {
+		return err
+	}
+
+	if err := u.commit(ctx, s, id, img); err != nil {
+		return err
+	}
+
+	s.close()
+	fmt.Fprintln(u.out, "Device reported OTA success. Waiting for the installed image CRC...")
+
+	after, err := u.checkReturn(ctx, a, id, img)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(u.out, "Verified %s %s after restart, active CRC %08x\n", a.kind, version(after.version), after.crc)
+
+	return nil
+}
