@@ -72,6 +72,7 @@ flydigi-vader-5-pro-flasher verify [main|rf|dongle] IMAGE.bin
 flydigi-vader-5-pro-flasher flash [--dry-run] main IMAGE.bin
 flydigi-vader-5-pro-flasher flash [--dry-run] rf IMAGE.bin
 flydigi-vader-5-pro-flasher flash [--dry-run] dongle IMAGE.bin
+flydigi-vader-5-pro-flasher dump [--start ADDR] [--size BYTES] FILE.bin
 flydigi-vader-5-pro-flasher --version
 ```
 
@@ -123,6 +124,22 @@ When updating both chips of the controller, start with `rf`. Factory Main
 
 If an update stops with an error, keep the message and the power connected, and
 do not retry blindly.
+
+### Save the Main flash
+
+```sh
+./flydigi-vader-5-pro-flasher dump boot.bin
+./flydigi-vader-5-pro-flasher dump --start 0x080e0000 --size 0x20000 settings.bin
+```
+
+`dump` switches Main to its USB loader and reads flash through it. Without
+options it saves the boot code and both activation records
+(`0x08000000`-`0x08004fff`), which no update file contains. The range must lie
+inside the 1 MiB of flash, and an existing file is not overwritten.
+
+The loader gets no report that writes, erases or resets. The controller stays
+in update mode until its own two-minute timeout, so a range that takes longer
+has to be read in parts. This command has not been run on a controller yet.
 
 ## How an update works
 

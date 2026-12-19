@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/urfave/cli/v3"
 )
@@ -22,6 +23,9 @@ type options struct {
 	target target
 	path   string
 	dry    bool
+
+	// Flash range of a dump.
+	start, size uint32
 }
 
 // newCommand parses the command line and hands a valid plan to execute.
@@ -87,6 +91,39 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 					return execute(ctx, o)
 				},
 			},
+			{
+				Name:      "dump",
+				Usage:     "save a part of the Main flash to a file, by default the boot code",
+				ArgsUsage: "FILE.bin",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "start", Value: fmt.Sprintf("%#x", flashBase), Usage: "first address"},
+					&cli.StringFlag{Name: "size", Value: fmt.Sprintf("%#x", bootSize), Usage: "number of bytes"},
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					o := options{cmd: "dump", path: c.Args().First()}
+					if c.NArg() != 1 || o.path == "" {
+						return errors.New("dump needs one output file")
+					}
+
+					for _, f := range []struct {
+						name string
+						to   *uint32
+					}{{"start", &o.start}, {"size", &o.size}} {
+						n, err := strconv.ParseUint(c.String(f.name), 0, 32)
+						if err != nil {
+							return fmt.Errorf("--%s: %w", f.name, err)
+						}
+
+						*f.to = uint32(n)
+					}
+
+					if err := checkRange(o.start, o.size); err != nil {
+						return err
+					}
+
+					return execute(ctx, o)
+				},
+			},
 		},
 	}
 }
@@ -107,7 +144,7 @@ func (o *options) setImage(args []string, detect bool) error {
 }
 
 func execute(ctx context.Context, o options) error {
-	if o.cmd == "inspect" {
+	if o.cmd == "inspect" || o.cmd == "dump" {
 		return runConnected(ctx, o, nil)
 	}
 

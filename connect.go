@@ -175,6 +175,10 @@ func runConnected(ctx context.Context, o options, img *image) error {
 		out:           os.Stdout,
 	}
 
+	if o.cmd == "dump" {
+		return u.dump(ctx, o)
+	}
+
 	return u.run(ctx, img, o.cmd == "flash" && !o.dry)
 }
 

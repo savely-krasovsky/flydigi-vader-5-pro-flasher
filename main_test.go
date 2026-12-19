@@ -28,6 +28,9 @@ func TestCommandLine(t *testing.T) {
 		{"flash"}, {"flash", "a.bin"}, {"flash", "--dry-run", "a.bin"}, {"flash", "mcu", "main.bin"}, {"flash", "", "a.bin"},
 		{"flash", "rf", ""}, {"flash", "rf", "--dry-run"}, {"flash", "rf", "a.bin", "b.bin"}, {"flash", "--force", "rf", "a.bin"},
 		{"flash", "--dry-run=maybe", "rf", "a.bin"},
+		{"dump"}, {"dump", ""}, {"dump", "a.bin", "b.bin"}, {"dump", "--start", "x", "a.bin"}, {"dump", "--size", "0", "a.bin"},
+		{"dump", "--start", "0x07ffffff", "a.bin"}, {"dump", "--start", "0x20000000", "a.bin"}, {"dump", "--size", "0x100001", "a.bin"},
+		{"dump", "--start", "0x080fffff", "--size", "2", "a.bin"}, {"dump", "--start", "0x100000000", "a.bin"},
 	} {
 		if plans, err := parse(t, args...); err == nil || len(plans) != 0 {
 			t.Errorf("accepted %q: %+v", args, plans)
@@ -51,6 +54,8 @@ func TestCommandLine(t *testing.T) {
 		{[]string{"flash", "main", "a.bin"}, options{cmd: "flash", target: mainChip, path: "a.bin"}},
 		{[]string{"flash", "rf", "a.bin"}, options{cmd: "flash", target: rf, path: "a.bin"}},
 		{[]string{"flash", "--dry-run", "dongle", "a.bin"}, options{cmd: "flash", target: dongle, path: "a.bin", dry: true}},
+		{[]string{"dump", "boot.bin"}, options{cmd: "dump", path: "boot.bin", start: 0x08000000, size: 0x5000}},
+		{[]string{"dump", "--start", "0x080e0000", "--size", "131072", "env.bin"}, options{cmd: "dump", path: "env.bin", start: 0x080e0000, size: 0x20000}},
 		// A trailing flag must never turn a dry run into a write.
 		{[]string{"flash", "rf", "a.bin", "--dry-run"}, options{cmd: "flash", target: rf, path: "a.bin", dry: true}},
 	} {
