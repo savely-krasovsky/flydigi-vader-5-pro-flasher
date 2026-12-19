@@ -160,6 +160,21 @@ func installedCRC(ctx context.Context, d port) (uint32, error) {
 	return le.Uint32(b[8:]), nil
 }
 
+// requestMode starts the update mode of the Main (0) or radio (1) processor.
+func (s *session) requestMode(ctx context.Context, component byte) error {
+	b, err := configQuery(ctx, s.config, 0x1f, component)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(b[5:31], make([]byte, 26)) {
+		return fmt.Errorf("rejected (status %d)", b[5])
+	}
+
+	return nil
+}
+
+// program updates a Telink chip. See updater.programMain for the Main one.
 func (s *session) program(ctx context.Context, img *image, out io.Writer) error {
 	if s.kind != img.target {
 		return errors.New("target mismatch")
@@ -169,14 +184,8 @@ func (s *session) program(ctx context.Context, img *image, out io.Writer) error 
 
 	switch s.kind {
 	case rf:
-		// 1 selects the radio. This program never requests mode 0 (Main).
-		b, err := configQuery(ctx, s.config, 0x1f, 1)
-		if err != nil {
+		if err := s.requestMode(ctx, 1); err != nil {
 			return fmt.Errorf("RF mode: %w", err)
-		}
-
-		if !bytes.Equal(b[5:31], make([]byte, 26)) {
-			return fmt.Errorf("RF mode rejected (status %d)", b[5])
 		}
 	case dongle:
 		// The receiver accepts the same OTA reports directly on FFEE.

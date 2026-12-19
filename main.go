@@ -10,9 +10,10 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-const description = `Only the selected Telink chip is updated. Main MCU updates are unsupported.
+const description = `Only the selected chip is updated.
 
 Targets:
+  main    main processor of the controller, connected with a data cable
   rf      radio processor of the controller, connected with a data cable
   dongle  USB receiver, connected alone with the controller paired`
 
@@ -54,7 +55,7 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 			{
 				Name:      "verify",
 				Usage:     "check an image offline",
-				ArgsUsage: "[rf|dongle] IMAGE.bin",
+				ArgsUsage: "[main|rf|dongle] IMAGE.bin",
 				Action: func(ctx context.Context, c *cli.Command) error {
 					o := options{cmd: "verify"}
 					args := c.Args().Slice()
@@ -73,7 +74,7 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 			{
 				Name:      "flash",
 				Usage:     "write an image to the connected device",
-				ArgsUsage: "rf|dongle IMAGE.bin",
+				ArgsUsage: "main|rf|dongle IMAGE.bin",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "dry-run", Usage: "read device information without entering update mode"},
 				},
@@ -94,15 +95,15 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 // it should be detected from the image.
 func (o *options) setImage(args []string, detect bool) error {
 	if len(args) != 2 || args[1] == "" {
-		return fmt.Errorf("%s needs a target (rf or dongle) and one image file", o.cmd)
+		return fmt.Errorf("%s needs a target (main, rf or dongle) and one image file", o.cmd)
 	}
 
 	o.target, o.path = target(args[0]), args[1]
-	if o.target == rf || o.target == dongle || detect && o.target == "" {
+	if o.target == mainChip || o.target == rf || o.target == dongle || detect && o.target == "" {
 		return nil
 	}
 
-	return errors.New("target must be rf or dongle")
+	return errors.New("target must be main, rf or dongle")
 }
 
 func execute(ctx context.Context, o options) error {
@@ -119,7 +120,13 @@ func execute(ctx context.Context, o options) error {
 		return fmt.Errorf("image is for %s, requested %s", img.target, o.target)
 	}
 
-	fmt.Printf("Image: %s, %d bytes, CRC %08x, %d HID reports\nSHA-256: %x\n", img.target, len(img.data), img.crc, len(reports(img.data)), img.digest)
+	fmt.Printf("Image: %s, %d bytes, CRC %08x", img.target, len(img.data), img.crc)
+
+	if img.target != mainChip {
+		fmt.Printf(", %d HID reports", len(reports(img.data)))
+	}
+
+	fmt.Printf("\nSHA-256: %x\n", img.digest)
 
 	if o.cmd == "verify" {
 		return nil

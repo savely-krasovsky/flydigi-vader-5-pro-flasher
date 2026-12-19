@@ -24,8 +24,8 @@ func parse(t *testing.T, args ...string) ([]options, error) {
 
 func TestCommandLine(t *testing.T) {
 	for _, args := range [][]string{
-		{"unknown"}, {"inspect", "dongle"}, {"verify"}, {"verify", ""}, {"verify", "main", "a.bin"}, {"verify", "", "a.bin", "b.bin"},
-		{"flash"}, {"flash", "a.bin"}, {"flash", "--dry-run", "a.bin"}, {"flash", "main", "main.bin"}, {"flash", "", "a.bin"},
+		{"unknown"}, {"inspect", "dongle"}, {"verify"}, {"verify", ""}, {"verify", "mcu", "a.bin"}, {"verify", "", "a.bin", "b.bin"},
+		{"flash"}, {"flash", "a.bin"}, {"flash", "--dry-run", "a.bin"}, {"flash", "mcu", "main.bin"}, {"flash", "", "a.bin"},
 		{"flash", "rf", ""}, {"flash", "rf", "--dry-run"}, {"flash", "rf", "a.bin", "b.bin"}, {"flash", "--force", "rf", "a.bin"},
 		{"flash", "--dry-run=maybe", "rf", "a.bin"},
 	} {
@@ -47,6 +47,8 @@ func TestCommandLine(t *testing.T) {
 		{[]string{"inspect"}, options{cmd: "inspect"}},
 		{[]string{"verify", "a.bin"}, options{cmd: "verify", path: "a.bin"}},
 		{[]string{"verify", "dongle", "a.bin"}, options{cmd: "verify", target: dongle, path: "a.bin"}},
+		{[]string{"verify", "main", "a.bin"}, options{cmd: "verify", target: mainChip, path: "a.bin"}},
+		{[]string{"flash", "main", "a.bin"}, options{cmd: "flash", target: mainChip, path: "a.bin"}},
 		{[]string{"flash", "rf", "a.bin"}, options{cmd: "flash", target: rf, path: "a.bin"}},
 		{[]string{"flash", "--dry-run", "dongle", "a.bin"}, options{cmd: "flash", target: dongle, path: "a.bin", dry: true}},
 		// A trailing flag must never turn a dry run into a write.

@@ -10,11 +10,12 @@ import (
 
 // Keep the update sequence independent of the system HID and console APIs.
 type updater struct {
-	discover   func() (attachment, error)
-	open       func(attachment) (*session, error)
-	ensureIdle func() error
-	confirm    func(*image) error
-	out        io.Writer
+	discover      func() (attachment, error)
+	open          func(attachment) (*session, error)
+	prepareLoader func(attachment) (loaderWaiter, error)
+	ensureIdle    func() error
+	confirm       func(*image) error
+	out           io.Writer
 }
 
 func (u *updater) checkBinding(a attachment) error {
@@ -44,7 +45,7 @@ func (u *updater) identify(ctx context.Context, s *session) (identity, error) {
 }
 
 // Recheck the same open handles after the user has reviewed the plan.
-func (u *updater) commit(ctx context.Context, s *session, first identity, img *image) error {
+func (u *updater) commit(ctx context.Context, s *session, first identity, w loaderWaiter, img *image) error {
 	if err := u.ensureIdle(); err != nil {
 		return err
 	}
@@ -60,7 +61,17 @@ func (u *updater) commit(ctx context.Context, s *session, first identity, img *i
 
 	fmt.Fprintln(u.out, "Starting OTA. Do not disconnect the device.")
 
-	if err := s.program(ctx, img, u.out); err != nil {
+	if img.target == mainChip {
+		err = u.programMain(ctx, s, w, img)
+	} else {
+		err = s.program(ctx, img, u.out)
+	}
+
+	if errors.Is(err, errNotActivated) {
+		return fmt.Errorf("%w. Keep the cable connected. The controller should restart by itself within two minutes, then run inspect", err)
+	}
+
+	if err != nil {
 		return fmt.Errorf("%w. Device state is uncertain. Keep power connected and do not retry automatically", err)
 	}
 
@@ -104,8 +115,23 @@ func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, 
 			continue
 		}
 
-		if got.uid != id.uid || got.main != id.main {
-			return identity{}, errors.New("board identity or Main version changed after restart")
+		if got.uid != id.uid {
+			return identity{}, errors.New("board identity changed after restart")
+		}
+
+		// Main reports only its version, which custom builds may keep. It
+		// learns the radio version some time after the start.
+		if img.target == mainChip {
+			if got.version != id.version || got.crc != id.crc {
+				last = fmt.Errorf("radio reports %s with CRC %08x", version(got.version), got.crc)
+				continue
+			}
+
+			return got, nil
+		}
+
+		if got.main != id.main {
+			return identity{}, errors.New("the Main version changed after restart")
 		}
 
 		if got.crc != img.crc {
@@ -123,7 +149,7 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return err
 	}
 
-	if img != nil && img.target != a.kind {
+	if img != nil && img.target.connection() != a.kind {
 		return fmt.Errorf("connected %s, requested %s", a.kind, img.target)
 	}
 
@@ -144,8 +170,23 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return nil
 	}
 
-	if img.crc == id.crc {
+	if img.target != mainChip && img.crc == id.crc {
 		fmt.Fprintln(u.out, "Active image CRC already matches. No update requested.")
+		return nil
+	}
+
+	var w loaderWaiter
+
+	if img.target == mainChip {
+		w, err = u.prepareLoader(a)
+		if err != nil {
+			return fmt.Errorf("prepare Main update: %w", err)
+		}
+		defer w.Close()
+	}
+
+	if !writeEnabled && img.target == mainChip {
+		fmt.Fprintf(u.out, "Dry run: would replace Main %s with the image, CRC %08x. No update requested.\n", version(id.main), img.crc)
 		return nil
 	}
 
@@ -162,16 +203,31 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return err
 	}
 
-	if err := u.commit(ctx, s, id, img); err != nil {
+	if err := u.commit(ctx, s, id, w, img); err != nil {
 		return err
 	}
 
 	s.close()
-	fmt.Fprintln(u.out, "Device reported OTA success. Waiting for the installed image CRC...")
+
+	if img.target == mainChip {
+		fmt.Fprintln(u.out, "Main image written and verified in the spare slot. Waiting for the restart...")
+	} else {
+		fmt.Fprintln(u.out, "Device reported OTA success. Waiting for the installed image CRC...")
+	}
 
 	after, err := u.checkReturn(ctx, a, id, img)
 	if err != nil {
 		return err
+	}
+
+	if img.target == mainChip {
+		fmt.Fprintf(u.out, "Controller returned with Main %s (was %s).\n", version(after.main), version(id.main))
+
+		if after.main == id.main {
+			fmt.Fprintln(u.out, "The version did not change. The controller cannot report which Main image is running.")
+		}
+
+		return nil
 	}
 
 	fmt.Fprintf(u.out, "Verified %s %s after restart, active CRC %08x\n", a.kind, version(after.version), after.crc)
