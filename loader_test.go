@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 // A synthetic test fixture, never a bootable image.
@@ -80,7 +81,7 @@ func TestFactoryMain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := activate(l, img); err != nil || !bytes.Equal(l.slot, img.data) {
+	if err := activate(t.Context(), l, img); err != nil || !bytes.Equal(l.slot, img.data) {
 		t.Fatal("wrong image in the spare slot", err)
 	}
 }
@@ -96,6 +97,8 @@ type fakeLoader struct {
 	last   byte
 	closed bool
 	resets int
+	metaAt time.Time     // the record's page erase started
+	erase  time.Duration // its length, 100 ms if zero
 
 	corrupt  int   // offset of a byte that fails to program
 	failAt   int   // number of the failing SET report
@@ -124,6 +127,7 @@ func (f *fakeLoader) SendFeatureReport(p []byte) error {
 		}
 	case 3:
 		f.meta = bytes.Clone(p[1:])
+		f.metaAt = time.Now()
 		if f.badFlag {
 			f.meta[5]++
 		}
@@ -137,6 +141,11 @@ func (f *fakeLoader) SendFeatureReport(p []byte) error {
 
 func (f *fakeLoader) GetFeatureReport(p []byte) (int, error) {
 	f.reads = append(f.reads, p[0])
+
+	// A request during the page erase of the record is refused.
+	if !f.metaAt.IsZero() && time.Since(f.metaAt) < max(f.erase, 100*time.Millisecond) {
+		return 0, errors.New("stalled")
+	}
 
 	switch p[0] {
 	case 2:
@@ -173,7 +182,7 @@ func TestLoaderReports(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := activate(l, img); err != nil {
+	if err := activate(t.Context(), l, img); err != nil {
 		t.Fatal(err)
 	}
 
@@ -193,6 +202,29 @@ func TestLoaderReports(t *testing.T) {
 		if !bytes.Equal(l.writes[i], want[i]) {
 			t.Errorf("report %d: %x", i, l.writes[i])
 		}
+	}
+}
+
+// The loader refuses a request that arrives while it stores the record.
+func TestActivationPause(t *testing.T) {
+	for _, tc := range []struct {
+		erase time.Duration
+		reads int
+		ok    bool
+	}{
+		{0, 1, true},
+		{700 * time.Millisecond, 2, true},
+		{2 * time.Second, 2, false},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			img := &image{target: mainChip, data: []byte{1, 2, 3, 4}}
+			l := &fakeLoader{erase: tc.erase}
+
+			err := activate(t.Context(), l, img)
+			if (err == nil) != tc.ok || len(l.reads) != tc.reads {
+				t.Errorf("erase %v: %v after %d reads", tc.erase, err, len(l.reads))
+			}
+		})
 	}
 }
 

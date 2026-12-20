@@ -17,8 +17,10 @@ Recovery from a failed flash is not supported. This project is not affiliated wi
 files are bundled.
 
 > [!WARNING]
-> **Actual USB flashing has only been simulated. A bad image or an interrupted
-> update can leave the device unusable.** Use at your own risk.
+> **Only the Main update and the flash dump have been run on a real
+> controller, on Windows. Updates of the radio chip and the receiver have only
+> been simulated. A bad image or an interrupted update can leave the device
+> unusable.** Use at your own risk.
 >
 > Device queries have been tried on Windows only. Linux and macOS support has
 > not been tested with a real controller yet. Start with `inspect` there.
@@ -137,9 +139,9 @@ options it saves the boot code and both activation records
 (`0x08000000`-`0x08004fff`), which no update file contains. The range must lie
 inside the 1 MiB of flash, and an existing file is not overwritten.
 
-The loader gets no report that writes, erases or resets. The controller stays
-in update mode until its own two-minute timeout, so a range that takes longer
-has to be read in parts. This command has not been run on a controller yet.
+The loader gets no report that writes or erases. The controller restarts when
+the read is done. Update mode ends by itself after two minutes, so a range that
+takes longer has to be read in parts.
 
 ## How an update works
 

@@ -20,6 +20,10 @@ const (
 
 	// The firmware leaves update mode unconditionally after 120 seconds.
 	loaderTimeout = 110 * time.Second
+
+	// The loader runs a SET report after it has acknowledged it. The record
+	// takes a page erase, and a request that arrives during it is refused.
+	recordPause = 500 * time.Millisecond
 )
 
 // USB descriptors of the loader. ST's 0483:5720 alone does not identify it.
@@ -166,13 +170,30 @@ func stage(ctx context.Context, l loader, img *image, log io.Writer) error {
 	return ctx.Err()
 }
 
-func activate(l loader, img *image) error {
+// pause waits unless the context ends first.
+func pause(ctx context.Context, d time.Duration) {
+	select {
+	case <-time.After(d):
+	case <-ctx.Done():
+	}
+}
+
+func activate(ctx context.Context, l loader, img *image) error {
 	flag := activation(img)
 	if err := l.SendFeatureReport(flag); err != nil {
 		return fmt.Errorf("activate: %w", err)
 	}
 
+	pause(ctx, recordPause)
+
 	b, err := getFeature(l, 3, len(flag))
+	if err != nil {
+		// A refused request leaves the loader ready for the next one.
+		pause(ctx, recordPause)
+
+		b, err = getFeature(l, 3, len(flag))
+	}
+
 	if err != nil {
 		return fmt.Errorf("activation readback: %w", err)
 	}
@@ -207,14 +228,19 @@ func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, i
 		return fmt.Errorf("%w: %w", errNotActivated, err)
 	}
 
-	if err := activate(l, img); err != nil {
+	if err := activate(ctx, l, img); err != nil {
 		return err
 	}
 
 	// The reset can cut off its own reply. The restarted controller decides.
-	if err := l.SendFeatureReport([]byte{5, 0xa5, 0xa5, 0xa5, 0xa5}); err != nil {
+	if err := restart(l); err != nil {
 		fmt.Fprintf(u.out, "Loader disconnected during reset (%v).\n", err)
 	}
 
 	return nil
+}
+
+// restart ends update mode at once. It writes nothing to the flash.
+func restart(l loader) error {
+	return l.SendFeatureReport([]byte{5, 0xa5, 0xa5, 0xa5, 0xa5})
 }

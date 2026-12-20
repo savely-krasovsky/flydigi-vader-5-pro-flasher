@@ -30,8 +30,8 @@ func checkRange(start, size uint32) error {
 	return nil
 }
 
-// readOnly passes on nothing but a new read position. Reports 2 to 5 write,
-// activate, erase and reset.
+// readOnly passes on nothing but a new read position. Reports 2 to 4 write,
+// activate and erase. Report 5 resets, which readMain sends itself.
 type readOnly struct{ loader }
 
 func (r readOnly) SendFeatureReport(p []byte) error {
@@ -152,7 +152,7 @@ func readFlash(ctx context.Context, l loader, start, size uint32, log io.Writer)
 }
 
 // dump saves a part of the Main flash. It requests update mode but sends the
-// loader no report that writes, erases or resets.
+// loader no report that writes or erases.
 func (u *updater) dump(ctx context.Context, o options) error {
 	a, err := u.discover()
 	if err != nil {
@@ -201,7 +201,7 @@ func (u *updater) dump(ctx context.Context, o options) error {
 		err = cerr
 	}
 
-	fmt.Fprintln(u.out, "Nothing was written to the controller. It returns to normal mode by itself within two minutes.")
+	fmt.Fprintln(u.out, "Nothing was written to the controller.")
 
 	if err != nil {
 		os.Remove(o.path)
@@ -232,5 +232,12 @@ func (u *updater) readMain(ctx context.Context, s *session, w loaderWaiter, o op
 
 	fmt.Fprintln(u.out, "Main loader found. Reading.")
 
-	return readFlash(ctx, l, o.start, o.size, u.out)
+	data, err := readFlash(ctx, l, o.start, o.size, u.out)
+
+	// Without a reset the controller stays in update mode for two minutes.
+	if rerr := restart(l); rerr != nil {
+		fmt.Fprintf(u.out, "The controller did not take the reset (%v). It restarts by itself within two minutes.\n", rerr)
+	}
+
+	return data, err
 }

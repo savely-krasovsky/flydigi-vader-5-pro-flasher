@@ -21,6 +21,7 @@ type fakeFlash struct {
 	last   byte
 	sets   [][]byte
 	reads  int
+	resets int
 	stuck  bool // the position does not advance
 }
 
@@ -39,6 +40,11 @@ func newFlash() *fakeFlash {
 func (f *fakeFlash) SendFeatureReport(p []byte) error {
 	f.sets = append(f.sets, bytes.Clone(p))
 	f.last = p[0]
+
+	if bytes.Equal(p, []byte{5, 0xa5, 0xa5, 0xa5, 0xa5}) {
+		f.resets++
+		return nil
+	}
 
 	if p[0] != 1 {
 		return errors.New("write report reached the loader")
@@ -213,6 +219,10 @@ func TestDump(t *testing.T) {
 				got, rerr := os.ReadFile(path)
 				if err != nil || rerr != nil || !bytes.Equal(got, f.mem[:bootSize]) {
 					t.Fatalf("%d bytes, %v, %v\n%s", len(got), err, rerr, &log)
+				}
+
+				if f.resets != 1 || strings.Contains(log.String(), "did not take") {
+					t.Errorf("%d resets, log: %s", f.resets, &log)
 				}
 
 				if !strings.Contains(log.String(), "Nothing was written") || !strings.Contains(log.String(), "SHA-256") {
