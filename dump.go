@@ -218,7 +218,7 @@ func (u *updater) readMain(ctx context.Context, s *session, w loaderWaiter, o op
 	defer cancel()
 
 	if err := s.requestMode(ctx, 0); err != nil {
-		return nil, fmt.Errorf("Main mode: %w", err)
+		return nil, fmt.Errorf("switch to Main mode: %w", err)
 	}
 
 	// The normal USB device is about to disappear.
@@ -226,7 +226,7 @@ func (u *updater) readMain(ctx context.Context, s *session, w loaderWaiter, o op
 
 	l, err := w.wait(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("Main loader: %w", err)
+		return nil, fmt.Errorf("wait for Main loader: %w", err)
 	}
 	defer l.Close()
 

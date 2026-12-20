@@ -128,6 +128,7 @@ func (f *fakeLoader) SendFeatureReport(p []byte) error {
 	case 3:
 		f.meta = bytes.Clone(p[1:])
 		f.metaAt = time.Now()
+
 		if f.badFlag {
 			f.meta[5]++
 		}
