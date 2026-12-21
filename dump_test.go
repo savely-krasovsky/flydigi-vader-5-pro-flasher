@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -233,10 +234,70 @@ func TestDump(t *testing.T) {
 	}
 }
 
+func TestDumpLegacyWithoutAck(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		main    uint16
+		version uint16
+		mode    byte
+		ok      bool
+		mention string
+	}{
+		{"legacy firmware", 0x7154, 0x1026, 1, true, "did not acknowledge"},
+		{"modern firmware", 0x7228, 0x1048, 0, false, "context deadline exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, c, _ := probeFixture(rf, tc.main, tc.version, tc.mode)
+				closed := false
+				s.close = func() { closed = true }
+
+				f := newFlash()
+				w := &fakeDumpWaiter{l: f, ready: func() bool { return closed }}
+
+				path := filepath.Join(t.TempDir(), "boot.bin")
+
+				var log bytes.Buffer
+
+				u := updater{
+					out:           &log,
+					discover:      func() (attachment, error) { return s.attachment, nil },
+					open:          func(attachment) (*session, error) { return s, nil },
+					prepareLoader: func(attachment) (loaderWaiter, error) { return w, nil },
+					ensureIdle:    func() error { return nil },
+				}
+
+				err := u.dump(t.Context(), options{cmd: "dump", path: path, start: flashBase, size: bootSize})
+				if (tc.ok && err != nil) || (!tc.ok && (err == nil || !strings.Contains(err.Error(), tc.mention))) {
+					t.Fatalf("%v\n%s", err, &log)
+				}
+
+				if tc.ok {
+					got, rerr := os.ReadFile(path)
+					if rerr != nil || !bytes.Equal(got, f.mem[:bootSize]) {
+						t.Fatalf("%d bytes, %v", len(got), rerr)
+					}
+
+					if !closed || !w.closed || f.resets != 1 {
+						t.Fatal("legacy dump did not complete through the loader")
+					}
+				} else if len(c.writes) != 3 || len(w.l.(*fakeFlash).sets) != 0 {
+					t.Fatalf("modern no-ack dump reached loader: writes=%d", len(c.writes))
+				}
+
+				if tc.mention != "" && !strings.Contains(log.String()+fmt.Sprint(err), tc.mention) {
+					t.Fatalf("missing %q in %q, %v", tc.mention, log.String(), err)
+				}
+			})
+		})
+	}
+}
+
 type fakeDumpWaiter struct {
-	l     loader
-	err   error
-	ready func() bool
+	l      loader
+	err    error
+	ready  func() bool
+	closed bool
 }
 
 func (w *fakeDumpWaiter) wait(context.Context) (loader, error) {
@@ -247,4 +308,7 @@ func (w *fakeDumpWaiter) wait(context.Context) (loader, error) {
 	return w.l, w.err
 }
 
-func (w *fakeDumpWaiter) Close() error { return nil }
+func (w *fakeDumpWaiter) Close() error {
+	w.closed = true
+	return nil
+}

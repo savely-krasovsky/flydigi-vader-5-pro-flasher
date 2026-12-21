@@ -40,6 +40,7 @@ type image struct {
 	data   []byte
 	crc    uint32
 	digest [32]byte
+	legacy bool
 }
 
 func readImage(path string) (*image, error) {
@@ -85,8 +86,15 @@ var f5Device = []byte{18, 1, 0, 2, 0, 0, 0, 8, 0xd7, 0x37, 0x01, 0x24}
 var f5Config = []byte{0x06, 0xa0, 0xff, 0x09, 1, 0xa1, 1, 0x09, 3, 0x15, 0, 0x26, 0xff, 0, 0x75, 8, 0x95, 32, 0x81, 2, 0x09, 5, 0x15, 0, 0x26, 0xff, 0, 0x75, 8, 0x95, 32, 0x91, 2, 0xc0}
 
 // The settings key is specific to the F5. Other Flydigi controllers use the
-// same loader, and older F5 releases lack the protocol of this program.
+// same loader, and older F5 releases lack that key. The official 7.1.5.4
+// factory image is accepted only by its pinned SHA-256.
 var f5Main = []byte("f5.device_id_for_ip\x00")
+
+// legacyMainDigests lists official factory Main images that predate the F5
+// settings key but carry the same verified Main USB loader.
+var legacyMainDigests = map[string]string{
+	"3b81a4ad188da14afd97384dae24f5bbd1e1434468a850ec5555eaf1fa3c637d": "7.1.5.4",
+}
 
 func parseImage(b []byte) (*image, error) {
 	// A Main image starts with the initial stack pointer in SRAM.
@@ -108,8 +116,15 @@ func parseMain(b []byte) (*image, error) {
 		return nil, errors.New("invalid Main vector table")
 	}
 
+	digest := sha256.Sum256(b)
+	legacy := false
+
 	if !bytes.Contains(b, f5Main) {
-		return nil, errors.New("not a supported Vader 5 Pro Main image")
+		if _, ok := legacyMainDigests[fmt.Sprintf("%x", digest)]; !ok {
+			return nil, errors.New("not a supported Vader 5 Pro Main image")
+		}
+
+		legacy = true
 	}
 
 	// Without its loader the installed image could not be updated again.
@@ -119,7 +134,7 @@ func parseMain(b []byte) (*image, error) {
 		}
 	}
 
-	return &image{mainChip, b, crcMPEG2(b), sha256.Sum256(b)}, nil
+	return &image{mainChip, b, crcMPEG2(b), digest, legacy}, nil
 }
 
 func parseTelink(b []byte) (*image, error) {
@@ -168,5 +183,5 @@ func parseTelink(b []byte) (*image, error) {
 		return nil, fmt.Errorf("%s image overlaps persistent data (limit %d bytes)", kind, limit)
 	}
 
-	return &image{kind, b, crc, sha256.Sum256(b)}, nil
+	return &image{kind, b, crc, sha256.Sum256(b), false}, nil
 }

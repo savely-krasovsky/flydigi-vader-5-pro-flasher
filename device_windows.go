@@ -119,6 +119,9 @@ func findUSB() (d usbDevice, parents map[string]string, err error) {
 	return d, parents, nil
 }
 
+// HID metadata from the Windows HID APIs already reports zero usages correctly.
+func enrichHIDInfo(*hid.DeviceInfo) error { return nil }
+
 func openHID(path string, timeout time.Duration) (hidPort, error) {
 	return hid.OpenPath(path, hid.WithReadTimeout(timeout))
 }

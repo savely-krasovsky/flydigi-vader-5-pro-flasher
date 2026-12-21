@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -23,15 +24,37 @@ func configRequest(cmd, size, component, check byte) []byte {
 	return p[:]
 }
 
+// Factory Main 7.1.5.4 leaves the 0x1f request in the reply buffer; the
+// dispatcher only recomputes the trailing checksum.
+func legacyModeEcho(component byte) []byte {
+	var p [32]byte
+	copy(p[:], []byte{0x5a, 0xa5, 0x1f, 3, component})
+	p[31] = sum(p[2:31])
+
+	return p[:]
+}
+
 func probeSession(kind target) (*session, *fakePort, *fakePort) {
+	return probeFixture(kind, 0x7228, map[target]uint16{rf: 0x1048, dongle: 0x0485}[kind], map[target]byte{rf: 0, dongle: 1}[kind])
+}
+
+func probeFixture(kind target, main, version uint16, mode byte) (*session, *fakePort, *fakePort) {
 	h := reply(1, 130)
+	h[6] = mode
+
 	if kind == dongle {
-		h[6] = 1
 		h[12] = 0x40
 	}
 
-	copy(h[15:], []byte{0x72, 0x28, 0x04, 0x85})
-	copy(h[27:], []byte{0x10, 0x48})
+	copy(h[15:], []byte{byte(main >> 8), byte(main)})
+
+	at := 27
+	if kind == dongle {
+		at = 17
+	}
+
+	copy(h[at:], []byte{byte(version >> 8), byte(version)})
+	h[19], h[20] = 0x36, 0x05
 	h[31] = sum(h[2:31])
 	cfg := &fakePort{replies: [][]byte{
 		{0xef, 0, 0}, // ignore concurrent gamepad input
@@ -63,6 +86,71 @@ func TestProbeOnlyQueriesInformation(t *testing.T) {
 			len(ota.writes) != 1 || !bytes.Equal(ota.writes[0], info[:]) {
 			t.Fatal("unexpected device command")
 		}
+	}
+}
+
+func TestProbeFactorySets(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		kind          target
+		main, version uint16
+		mode          byte
+	}{
+		{"legacy wired", rf, 0x7154, 0x1026, 1},
+		{"legacy receiver", dongle, 0x7154, 0x0467, 2},
+		{"current wired", rf, 0x7228, 0x1048, 0},
+		{"current receiver", dongle, 0x7228, 0x0485, 1},
+		// The documented transition updates RF before Main.
+		{"legacy Main with updated RF", rf, 0x7154, 0x1048, 1},
+		{"7.2.2.6 wired", rf, 0x7226, 0x1043, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := probeFixture(tc.kind, tc.main, tc.version, tc.mode)
+
+			id, err := probe(t.Context(), s)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if id.main != tc.main || id.version != tc.version {
+				t.Fatalf("got Main %s, %s %s", version(id.main), tc.kind, version(id.version))
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name          string
+		kind          target
+		main, version uint16
+		mode          byte
+	}{
+		{"legacy wired with current mode", rf, 0x7154, 0x1026, 0},
+		{"legacy receiver with current mode", dongle, 0x7154, 0x0467, 1},
+		{"current wired with legacy mode", rf, 0x7228, 0x1048, 1},
+		{"current receiver with legacy mode", dongle, 0x7228, 0x0485, 2},
+		{"wired with injected mode", rf, 0x7154, 0x1026, 2},
+		{"receiver with cable mode", dongle, 0x7154, 0x0467, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := probeFixture(tc.kind, tc.main, tc.version, tc.mode)
+
+			if _, err := probe(t.Context(), s); err == nil {
+				t.Fatal("accepted undocumented connection mode")
+			}
+		})
+	}
+}
+
+func TestProbeDongleChecksumStrict(t *testing.T) {
+	// The old receiver's version is 0x04 0x67. A checksum that omits those
+	// substituted version bytes differs by their sum; any other difference fails.
+	s, cfg, _ := probeFixture(dongle, 0x7154, 0x0467, 2)
+	h := cfg.replies[1][1:]
+	h[31] = sum(h[2:31]) - (0x04 + 0x67) - 1
+	cfg.replies[1] = append([]byte{0}, h...)
+
+	if _, err := probe(t.Context(), s); err == nil {
+		t.Fatal("accepted a receiver reply with an invalid checksum")
 	}
 }
 
@@ -99,7 +187,7 @@ func TestTargetProtocol(t *testing.T) {
 			ota := echo(stream, endEcho)
 
 			s := session{attachment: attachment{kind: kind}, config: cfg, ota: ota}
-			if err := s.program(t.Context(), img, io.Discard); err != nil {
+			if err := s.program(t.Context(), img, io.Discard, false); err != nil {
 				t.Fatal(err)
 			}
 
@@ -134,13 +222,151 @@ func TestNoStartOnRejectedMode(t *testing.T) {
 		c, p := &fakePort{replies: r}, new(fakePort)
 
 		s := session{attachment: attachment{kind: rf}, config: c, ota: p}
-		if s.program(t.Context(), img, io.Discard) == nil || len(c.writes) != 1 || len(p.writes) > 0 {
+		if s.program(t.Context(), img, io.Discard, false) == nil || len(c.writes) != 1 || len(p.writes) > 0 {
 			t.Fatal("RF mode rejection was not terminal")
 		}
 	}
 
 	s, c, p := probeSession(dongle)
-	if s.program(t.Context(), img, io.Discard) == nil || len(c.writes)+len(p.writes) != 0 {
+	if s.program(t.Context(), img, io.Discard, false) == nil || len(c.writes)+len(p.writes) != 0 {
 		t.Fatal("RF image sent to receiver")
+	}
+}
+
+func TestRequestModeAckFormats(t *testing.T) {
+	badChecksum := legacyModeEcho(1)
+	badChecksum[31] ^= 1
+
+	wrongLength := legacyModeEcho(1)
+	wrongLength[3] = 4
+	wrongLength[31] = sum(wrongLength[2:31])
+
+	extraPayload := legacyModeEcho(1)
+	extraPayload[5] = 1
+	extraPayload[31] = sum(extraPayload[2:31])
+
+	for _, tc := range []struct {
+		name         string
+		component    byte
+		reply        []byte
+		legacy       bool
+		allowMissing bool
+		acked        bool
+		failure      string
+	}{
+		{"modern success", 1, reply(0x1f, 0), false, false, true, ""},
+		{"modern rejection", 1, reply(0x1f, 1), false, false, false, "rejected (status 1)"},
+		{"legacy RF echo", 1, legacyModeEcho(1), true, false, true, ""},
+		{"legacy Main echo", 0, legacyModeEcho(0), true, true, true, ""},
+		{"modern rejects echo", 1, legacyModeEcho(1), false, false, false, "invalid response"},
+		{"wrong echo component", 1, legacyModeEcho(0), true, false, false, "invalid response"},
+		{"wrong echo length", 1, wrongLength, true, false, false, "invalid response"},
+		{"extra echo payload", 1, extraPayload, true, false, false, "invalid response"},
+		{"echo bad checksum", 1, badChecksum, true, false, false, "invalid response"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &fakePort{replies: [][]byte{tc.reply}}
+			acked, err := requestModeWith(t.Context(), d, tc.component, tc.legacy, tc.allowMissing)
+
+			if tc.failure == "" {
+				if err != nil || !acked {
+					t.Fatalf("acked=%t, err=%v", acked, err)
+				}
+
+				return
+			}
+
+			if acked || err == nil || !strings.Contains(err.Error(), tc.failure) {
+				t.Fatalf("acked=%t, err=%v", acked, err)
+			}
+		})
+	}
+}
+
+func TestLegacyRFEchoAck(t *testing.T) {
+	img, err := parseImage(fixture(rf, 516))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stream := reports(img.data)
+	bad := legacyModeEcho(1)
+	bad[31] ^= 1
+
+	for _, tc := range []struct {
+		name   string
+		legacy bool
+		reply  []byte
+		ok     bool
+	}{
+		{"legacy echo", true, legacyModeEcho(1), true},
+		{"modern rejects echo", false, legacyModeEcho(1), false},
+		{"wrong echo component", true, legacyModeEcho(0), false},
+		{"echo bad checksum", true, bad, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &fakePort{replies: [][]byte{tc.reply}}
+			ota := echo(stream, false)
+			s := session{attachment: attachment{kind: rf}, config: cfg, ota: ota}
+
+			err := s.program(t.Context(), img, io.Discard, tc.legacy)
+			if !tc.ok {
+				if err == nil || len(ota.writes) != 0 {
+					t.Fatalf("err=%v, transfers=%d", err, len(ota.writes))
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(cfg.writes) != 1 || !bytes.Equal(cfg.writes[0], configRequest(0x1f, 3, 1, 0x23)) {
+				t.Fatal("unexpected RF mode request")
+			}
+
+			if len(ota.writes) != len(stream) {
+				t.Fatalf("transferred %d of %d reports", len(ota.writes), len(stream))
+			}
+		})
+	}
+}
+
+func TestLegacyReceiverInfoChecksum(t *testing.T) {
+	for _, main := range []uint16{0x7154, 0x7228} {
+		mode := byte(1)
+		if main == 0x7154 {
+			mode = 2
+		}
+
+		s, cfg, _ := probeFixture(dongle, main, 0x0467, mode)
+		h := cfg.replies[1][1:]
+		h[31] -= h[17] + h[18]
+
+		if id, err := probe(t.Context(), s); err != nil || id.version != 0x0467 {
+			t.Fatalf("old receiver with %04x: %+v %v", main, id, err)
+		}
+	}
+
+	for _, kind := range []target{rf, dongle} {
+		for _, change := range []string{"mode", "version", "extra"} {
+			s, cfg, _ := probeFixture(kind, 0x7228, 0x0467, 1)
+			h := cfg.replies[1][1:]
+			h[31] -= h[17] + h[18]
+
+			switch change {
+			case "mode":
+				h[6] = 2
+			case "version":
+				h[18]++
+			case "extra":
+				h[20]++
+			}
+
+			if _, err := probe(t.Context(), s); err == nil {
+				t.Fatalf("accepted corrupted response (%s, %s)", kind, change)
+			}
+		}
 	}
 }

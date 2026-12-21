@@ -18,6 +18,27 @@ type updater struct {
 	out           io.Writer
 }
 
+// Current Main images expect the radio firmware released with them. The
+// factory 7.2.2.8 release is paired with 1.0.4.8 and the legacy 7.1.x radio
+// update path must be completed before writing Main.
+const minMainRFVersion = 0x1048
+
+func checkTransition(a attachment, id identity, img *image) error {
+	if img == nil || img.target != mainChip || img.legacy || a.kind != rf {
+		return nil
+	}
+
+	if id.version < minMainRFVersion {
+		return fmt.Errorf("RF %s is too old for this Main image; update rf to %s or newer first", version(id.version), version(minMainRFVersion))
+	}
+
+	if id.si < 0x3605 {
+		return fmt.Errorf("SI %s is missing or too old for this Main image; update SI to 3.6.0.5 or newer first", version(id.si))
+	}
+
+	return nil
+}
+
 func (u *updater) checkBinding(a attachment) error {
 	now, err := u.discover()
 	if err != nil {
@@ -59,12 +80,16 @@ func (u *updater) commit(ctx context.Context, s *session, first identity, w load
 		return errors.New("device, active image or paired controller changed before update")
 	}
 
+	if err := checkTransition(s.attachment, id, img); err != nil {
+		return err
+	}
+
 	fmt.Fprintln(u.out, "Starting OTA. Do not disconnect the device.")
 
 	if img.target == mainChip {
-		err = u.programMain(ctx, s, w, img)
+		err = u.programMain(ctx, s, w, img, id.main == 0x7154)
 	} else {
-		err = s.program(ctx, img, u.out)
+		err = s.program(ctx, img, u.out, id.main == 0x7154)
 	}
 
 	if errors.Is(err, errNotActivated) {
@@ -122,6 +147,11 @@ func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, 
 		// Main reports only its version, which custom builds may keep. It
 		// learns the radio version some time after the start.
 		if img.target == mainChip {
+			if (img.legacy && got.main != 0x7154) || (!img.legacy && id.main == 0x7154 && got.main < 0x7200) || got.si != id.si {
+				last = fmt.Errorf("unexpected Main %s or SI %s after restart", version(got.main), version(got.si))
+				continue
+			}
+
 			if got.version != id.version || got.crc != id.crc {
 				last = fmt.Errorf("radio reports %s with CRC %08x", version(got.version), got.crc)
 				continue
@@ -164,10 +194,14 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s, %s %s, active CRC %08x\n", a.location, version(id.main), a.kind, version(id.version), id.crc)
+	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s, SI %s, %s %s, active CRC %08x\n", a.location, version(id.main), version(id.si), a.kind, version(id.version), id.crc)
 
 	if img == nil {
 		return nil
+	}
+
+	if err := checkTransition(a, id, img); err != nil {
+		return err
 	}
 
 	if img.target != mainChip && img.crc == id.crc {
