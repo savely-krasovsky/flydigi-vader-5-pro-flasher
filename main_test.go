@@ -48,10 +48,15 @@ func TestCommandLine(t *testing.T) {
 		want options
 	}{
 		{[]string{"inspect"}, options{cmd: "inspect"}},
+		{[]string{"inspect-si-loader", "/sys/devices/usb1/1-1"}, options{cmd: "inspect-si-loader", path: "/sys/devices/usb1/1-1"}},
+		{[]string{"probe-si-ram", "/sys/devices/usb1/1-1"}, options{cmd: "probe-si-ram", path: "/sys/devices/usb1/1-1"}},
 		{[]string{"verify", "a.bin"}, options{cmd: "verify", path: "a.bin"}},
 		{[]string{"verify", "dongle", "a.bin"}, options{cmd: "verify", target: dongle, path: "a.bin"}},
 		{[]string{"verify", "main", "a.bin"}, options{cmd: "verify", target: mainChip, path: "a.bin"}},
+		{[]string{"verify", "si", "a.ufw"}, options{cmd: "verify", target: siChip, path: "a.ufw"}},
+		{[]string{"flash", "si", "a.ufw", "--dry-run"}, options{cmd: "flash", target: siChip, path: "a.ufw", dry: true}},
 		{[]string{"flash", "main", "a.bin"}, options{cmd: "flash", target: mainChip, path: "a.bin"}},
+		{[]string{"flash", "--loader", "br23.bin", "--source", "old.ufw", "--backup", "dump.bin", "si", "new.ufw"}, options{cmd: "flash", target: siChip, path: "new.ufw", loader: "br23.bin", source: "old.ufw", output: "dump.bin"}},
 		{[]string{"flash", "rf", "a.bin"}, options{cmd: "flash", target: rf, path: "a.bin"}},
 		{[]string{"flash", "--dry-run", "dongle", "a.bin"}, options{cmd: "flash", target: dongle, path: "a.bin", dry: true}},
 		{[]string{"dump", "boot.bin"}, options{cmd: "dump", path: "boot.bin", start: 0x08000000, size: 0x5000}},

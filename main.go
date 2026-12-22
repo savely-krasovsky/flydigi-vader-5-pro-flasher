@@ -16,13 +16,16 @@ const description = `Only the selected chip is updated.
 Targets:
   main    main processor of the controller, connected with a data cable
   rf      radio processor of the controller, connected with a data cable
-  dongle  USB receiver, connected alone with the controller paired`
+  dongle  USB receiver, connected alone with the controller paired
+  si      auxiliary JieLi processor (experimental Linux / Windows)`
 
 type options struct {
-	cmd    string
-	target target
-	path   string
-	dry    bool
+	cmd            string
+	target         target
+	path           string
+	loader, output string
+	source         string
+	dry            bool
 
 	// Flash range of a dump.
 	start, size uint32
@@ -57,9 +60,59 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 				},
 			},
 			{
+				Name:      "inspect-si-loader",
+				Usage:     "read-only inquiry of an already-enumerated BR23 loader (Linux/Windows)",
+				ArgsUsage: "USB_SYSFS_PORT",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 1 || c.Args().First() == "" {
+						return errors.New("inspect-si-loader requires one USB sysfs port")
+					}
+
+					return execute(ctx, options{cmd: "inspect-si-loader", path: c.Args().First()})
+				},
+			},
+			{
+				Name:      "probe-si-ram",
+				Usage:     "verify a single volatile BR23 RAM block (Linux/Windows; no jump or flash)",
+				ArgsUsage: "USB_SYSFS_PORT",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 1 || c.Args().First() == "" {
+						return errors.New("probe-si-ram requires one USB sysfs port")
+					}
+
+					return execute(ctx, options{cmd: "probe-si-ram", path: c.Args().First()})
+				},
+			},
+			{
+				Name:      "dump-si-open",
+				Usage:     "read SI twice using the pinned local public BR23 RAM loader (Linux/Windows; no flash write)",
+				ArgsUsage: "USB_SYSFS_PORT LOADER OUTPUT",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 3 {
+						return errors.New("dump-si-open requires a USB sysfs port, local loader and output")
+					}
+
+					a := c.Args().Slice()
+
+					return execute(ctx, options{cmd: "dump-si-open", path: a[0], loader: a[1], output: a[2]})
+				},
+			},
+			{
+				Name:      "reset-si-open-loader",
+				Usage:     "restart an already running verified public BR23 RAM loader (no flash access)",
+				ArgsUsage: "USB_SYSFS_PORT",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 1 {
+						return errors.New("reset-si-open-loader requires one USB sysfs port")
+					}
+
+					return execute(ctx, options{cmd: "reset-si-open-loader", path: c.Args().First()})
+				},
+			},
+			{
 				Name:      "verify",
 				Usage:     "check an image offline",
-				ArgsUsage: "[main|rf|dongle] IMAGE.bin",
+				ArgsUsage: "[main|rf|dongle|si] IMAGE",
 				Action: func(ctx context.Context, c *cli.Command) error {
 					o := options{cmd: "verify"}
 					args := c.Args().Slice()
@@ -78,14 +131,23 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 			{
 				Name:      "flash",
 				Usage:     "write an image to the connected device",
-				ArgsUsage: "main|rf|dongle IMAGE.bin",
+				ArgsUsage: "main|rf|dongle|si IMAGE",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "dry-run", Usage: "read device information without entering update mode"},
+					&cli.StringFlag{Name: "loader", Usage: "local pinned BR23 RAM loader (SI only)"},
+					&cli.StringFlag{Name: "source", Usage: "exact original SI 3.5.1.8 UFW (SI only)"},
+					&cli.StringFlag{Name: "backup", Usage: "new private SI full-flash backup path (SI only)"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 					o := options{cmd: "flash", dry: c.Bool("dry-run")}
+
+					o.loader, o.source, o.output = c.String("loader"), c.String("source"), c.String("backup")
 					if err := o.setImage(c.Args().Slice(), false); err != nil {
 						return err
+					}
+
+					if o.target != siChip && (o.loader != "" || o.source != "" || o.output != "") {
+						return errors.New("SI flags are only valid for target si")
 					}
 
 					return execute(ctx, o)
@@ -132,18 +194,34 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 // it should be detected from the image.
 func (o *options) setImage(args []string, detect bool) error {
 	if len(args) != 2 || args[1] == "" {
-		return fmt.Errorf("%s needs a target (main, rf or dongle) and one image file", o.cmd)
+		return fmt.Errorf("%s needs a target (main, rf, dongle or si) and one image file", o.cmd)
 	}
 
 	o.target, o.path = target(args[0]), args[1]
-	if o.target == mainChip || o.target == rf || o.target == dongle || detect && o.target == "" {
+	if o.target == mainChip || o.target == rf || o.target == dongle || o.target == siChip || detect && o.target == "" {
 		return nil
 	}
 
-	return errors.New("target must be main, rf or dongle")
+	return errors.New("target must be main, rf, dongle or si")
 }
 
 func execute(ctx context.Context, o options) error {
+	if o.cmd == "reset-si-open-loader" {
+		return resetSIOpenLoader(ctx, o.path)
+	}
+
+	if o.cmd == "dump-si-open" {
+		return dumpSIOpen(ctx, o.path, o.loader, o.output)
+	}
+
+	if o.cmd == "probe-si-ram" {
+		return probeSIRAM(ctx, o.path)
+	}
+
+	if o.cmd == "inspect-si-loader" {
+		return probeSILoader(ctx, o.path)
+	}
+
 	if o.cmd == "inspect" || o.cmd == "dump" {
 		return runConnected(ctx, o, nil)
 	}
@@ -159,14 +237,29 @@ func execute(ctx context.Context, o options) error {
 
 	fmt.Printf("Image: %s, %d bytes, CRC %08x", img.target, len(img.data), img.crc)
 
-	if img.target != mainChip {
+	if img.target == siChip {
+		fmt.Printf(", factory SI %s (flash payload CRC)", version(siVersion(img)))
+	} else if img.target != mainChip {
 		fmt.Printf(", %d HID reports", len(reports(img.data)))
 	}
 
 	fmt.Printf("\nSHA-256: %x\n", img.digest)
 
+	if img.target == siChip && siVersion(img) == 0x3605 {
+		plan, err := buildSIPlan(img)
+		if err != nil {
+			return err
+		}
+
+		fmt.Printf("Verified offline factory SI payload and %d planned operations.\n", len(plan))
+	}
+
 	if o.cmd == "verify" {
 		return nil
+	}
+
+	if img.target == siChip && !o.dry {
+		return updateSIOpen(ctx, o.loader, o.source, o.path, o.output)
 	}
 
 	return runConnected(ctx, o, img)

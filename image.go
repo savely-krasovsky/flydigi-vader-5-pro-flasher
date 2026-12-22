@@ -26,7 +26,7 @@ const (
 
 // connection is the USB attachment that can update the target.
 func (t target) connection() target {
-	if t == mainChip {
+	if t == mainChip || t == siChip {
 		return rf
 	}
 
@@ -59,7 +59,7 @@ func readImage(path string) (*image, error) {
 		return nil, errors.New("expected a regular firmware file")
 	}
 
-	b, err := io.ReadAll(io.LimitReader(f, mainLimit+1))
+	b, err := io.ReadAll(io.LimitReader(f, ufwLimit+1))
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +97,10 @@ var legacyMainDigests = map[string]string{
 }
 
 func parseImage(b []byte) (*image, error) {
+	if validUFWHeader(b) {
+		return parseSI(b)
+	}
+
 	// A Main image starts with the initial stack pointer in SRAM.
 	if len(b) >= 12 && string(b[6:12]) != "\x5d\x02KNLT" && le.Uint32(b)>>16 == 0x2000 {
 		return parseMain(b)

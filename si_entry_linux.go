@@ -1,0 +1,152 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Refuse to alter interface defaults on a bus with unrelated devices.
+// Only the target, its ancestor hub chain and the root hub may be present.
+func isolatedSIUSBTree(entries []string, target string) bool {
+	if target == "" || strings.Contains(target, ":") {
+		return false
+	}
+
+	seen := false
+
+	for _, entry := range entries {
+		if strings.Contains(entry, ":") {
+			continue
+		}
+
+		if entry == target {
+			seen = true
+			continue
+		}
+
+		if !strings.HasPrefix(target, entry+".") {
+			return false
+		}
+	}
+
+	return seen
+}
+func enterSIPlatform(ctx context.Context, s *session) (err error) {
+	loc, err := filepath.EvalSymlinks(s.location)
+	if err != nil {
+		return err
+	}
+
+	bus, err := usbAttribute(loc, "busnum")
+	if err != nil || bus == "" {
+		return errors.New("cannot establish F5 USB bus")
+	}
+
+	base := filepath.Base(loc)
+	if !strings.HasPrefix(base, bus+"-") {
+		return errors.New("unexpected F5 USB location")
+	}
+
+	entries, err := filepath.Glob("/sys/bus/usb/devices/" + bus + "-*")
+	if err != nil {
+		return err
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, filepath.Base(e))
+	}
+
+	if !isolatedSIUSBTree(names, base) {
+		return errors.New("SI entry requires an isolated USB bus: disconnect unrelated devices or use a separate hub/controller")
+	}
+
+	root := filepath.Join("/sys/bus/usb/devices", "usb"+bus, "interface_authorized_default")
+
+	old, err := usbAttribute(filepath.Dir(root), filepath.Base(root))
+	if err != nil || old != "1" {
+		return errors.New("unexpected USB interface authorization default")
+	}
+
+	if err := os.WriteFile(root, []byte("0\n"), 0); err != nil {
+		return fmt.Errorf("authorize exact SI loader requires root: %w", err)
+	}
+	defer func() {
+		if restore := os.WriteFile(root, []byte("1\n"), 0); restore != nil {
+			err = errors.Join(err, fmt.Errorf("restore USB interface authorization default: %w", restore))
+		}
+	}()
+
+	if err := requestSIEntry(ctx, s); err != nil {
+		return err
+	}
+
+	s.close()
+
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	iface := filepath.Join(loc, base+":1.0")
+	for {
+		id, _, e := usbNumbers(loc)
+		if e == nil && id == siLoaderUSB {
+			class, e := usbAttribute(iface, "bInterfaceClass")
+
+			auth, e2 := usbAttribute(iface, "authorized")
+			if e == nil && e2 == nil {
+				if class != "08" || auth != "0" {
+					return errors.New("unexpected BR23 interface identity or authorization")
+				}
+
+				break
+			}
+		}
+
+		select {
+		case <-wait.Done():
+			return errors.New("SI BR23 did not appear at the verified port")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(2 * time.Second):
+	}
+
+	id, _, err := usbNumbers(loc)
+	if err != nil || id != siLoaderUSB {
+		return errors.New("BR23 changed before interface authorization")
+	}
+
+	if err := os.WriteFile(filepath.Join(iface, "authorized"), []byte("1\n"), 0); err != nil {
+		return err
+	}
+
+	if _, err := os.Stat(filepath.Join(iface, "driver")); os.IsNotExist(err) {
+		if err := os.WriteFile("/sys/bus/usb/drivers_probe", []byte(base+":1.0\n"), 0); err != nil {
+			return err
+		}
+	}
+
+	waitSG, cancelSG := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelSG()
+
+	for {
+		if _, err := findSISG(loc, "/sys/class/scsi_generic"); err == nil {
+			return nil
+		}
+
+		select {
+		case <-waitSG.Done():
+			return errors.New("BR23 SCSI node unavailable; stop without flash write")
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
