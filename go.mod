@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/ebitengine/purego v0.11.3
-	github.com/telesma-app/hid v0.15.0
+	github.com/telesma-app/hid v0.15.1
 	github.com/urfave/cli/v3 v3.16.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
