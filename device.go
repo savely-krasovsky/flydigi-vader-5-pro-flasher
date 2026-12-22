@@ -15,9 +15,9 @@ type attachment struct {
 }
 
 type identity struct {
-	uid           [13]byte
-	main, version uint16
-	crc           uint32
+	uid               [13]byte
+	main, si, version uint16
+	crc               uint32
 }
 
 type session struct {
@@ -47,22 +47,63 @@ func sum(b []byte) (s byte) {
 }
 
 // FFA0 uses unnumbered reports. Include the leading zero only on writes.
-func configQuery(ctx context.Context, d port, cmd byte, payload ...byte) ([]byte, error) {
+func configFrame(cmd byte, payload ...byte) [33]byte {
 	req := [33]byte{0, 0x5a, 0xa5, cmd, byte(len(payload) + 2)}
 	copy(req[5:], payload)
 	req[32] = sum(req[3:32])
 
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
+	return req
+}
 
-	if err := write(ctx, d, req[:]); err != nil {
-		return nil, err
+// Legacy receiver 0.4.6.7 inserts its version into a Main information
+// reply after Main computes its checksum. Reconstruct the checksum over the
+// original zero version bytes only for the identified receiver interface and
+// the two supported Main firmware versions.
+func legacyReceiverInfoChecksum(b []byte) bool {
+	if len(b) != 32 || b[2] != 1 || b[3] != 1 || b[4] != 0 ||
+		b[5] != 130 || b[12]>>4 != 4 || b[17] != 4 || b[18] != 0x67 {
+		return false
 	}
 
+	main, err := bcd(b[15], b[16])
+	if err != nil || (main != 0x7154 && main != 0x7228) {
+		return false
+	}
+
+	if (main == 0x7154 && b[6] != 2) || (main == 0x7228 && b[6] != 1) {
+		return false
+	}
+
+	return b[31] == sum(b[2:31])-b[17]-b[18]
+}
+
+// configReplyOptional writes req and returns the matching reply frame after
+// validating its size and checksum. It leaves the interpretation of the reply
+// header and payload to the caller.
+func configReplyOptional(ctx context.Context, d port, req [33]byte, allowMissingAck, legacyReceiverInfo bool) ([]byte, bool, error) {
+	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	err := write(writeCtx, d, req[:])
+
+	cancel()
+
+	if err != nil {
+		return nil, false, err
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
 	for {
-		b, err := read(ctx, d)
+		b, err := read(readCtx, d)
 		if err != nil {
-			return nil, fmt.Errorf("command 0x%02x: %w", cmd, err)
+			// Main 7.1.5.4 can leave normal mode without sending the 0x1F
+			// acknowledgement. The caller still has to find the verified loader
+			// on the same USB port before doing anything else.
+			if allowMissingAck && ctx.Err() == nil {
+				return nil, false, nil
+			}
+
+			return nil, false, fmt.Errorf("command 0x%02x: %w", req[3], err)
 		}
 
 		if len(b) == 33 && b[0] == 0 {
@@ -73,18 +114,37 @@ func configQuery(ctx context.Context, d port, cmd byte, payload ...byte) ([]byte
 			continue
 		}
 
-		if len(b) != 32 || b[3] != 1 || b[4] != 0 || b[31] != sum(b[2:31]) {
-			return nil, fmt.Errorf("invalid response to command 0x%02x", cmd)
+		if len(b) != 32 || (b[31] != sum(b[2:31]) &&
+			(!legacyReceiverInfo || req[3] != 1 || !legacyReceiverInfoChecksum(b))) {
+			return nil, false, fmt.Errorf("invalid response to command 0x%02x", req[3])
 		}
 
-		return b, nil
+		return b, true, nil
 	}
+}
+
+func configQueryOptional(ctx context.Context, d port, cmd byte, allowMissingAck, legacyReceiverInfo bool, payload ...byte) ([]byte, bool, error) {
+	b, acked, err := configReplyOptional(ctx, d, configFrame(cmd, payload...), allowMissingAck, legacyReceiverInfo)
+	if err != nil || !acked {
+		return b, acked, err
+	}
+
+	if b[3] != 1 || b[4] != 0 {
+		return nil, false, fmt.Errorf("invalid response to command 0x%02x", cmd)
+	}
+
+	return b, true, nil
+}
+
+func configQuery(ctx context.Context, d port, cmd byte, payload ...byte) ([]byte, error) {
+	b, _, err := configQueryOptional(ctx, d, cmd, false, false, payload...)
+	return b, err
 }
 
 func probe(ctx context.Context, s *session) (identity, error) {
 	var id identity
 
-	h, err := configQuery(ctx, s.config, 1)
+	h, _, err := configQueryOptional(ctx, s.config, 1, false, s.kind == dongle)
 	if err != nil {
 		return id, err
 	}
@@ -93,26 +153,45 @@ func probe(ctx context.Context, s *session) (identity, error) {
 		return id, fmt.Errorf("expected Vader 5 Pro (130), got type %d", h[5])
 	}
 
+	id.main, err = bcd(h[15], h[16])
+	if err != nil {
+		return id, err
+	}
+
+	id.si, err = bcd(h[19], h[20])
+	if err != nil {
+		return id, err
+	}
+
+	// The F5 reports connection byte 0 on a cable and 1 over the receiver in
+	// current firmware (Main 7.2.x). Legacy 7.1.x firmware used 1 and 2 for
+	// the same two connections.
+	legacy := id.main < 0x7200
 	i := 27
 
 	switch s.kind {
 	case rf:
-		if h[6] != 0 {
-			return id, errors.New("expected wired F5")
+		want := byte(0)
+		if legacy {
+			want = 1
+		}
+
+		if h[6] != want {
+			return id, fmt.Errorf("expected wired F5 mode %d, got mode %d", want, h[6])
 		}
 	case dongle:
-		if h[6] != 1 || h[12]>>4 != 4 {
+		want := byte(1)
+		if legacy {
+			want = 2
+		}
+
+		if h[6] != want || h[12]>>4 != 4 {
 			return id, errors.New("unexpected receiver mode or chip")
 		}
 
 		i = 17
 	default:
 		return id, errors.New("unknown OTA target")
-	}
-
-	id.main, err = bcd(h[15], h[16])
-	if err != nil {
-		return id, err
 	}
 
 	id.version, err = bcd(h[i], h[i+1])
@@ -160,22 +239,53 @@ func installedCRC(ctx context.Context, d port) (uint32, error) {
 	return le.Uint32(b[8:]), nil
 }
 
-// requestMode starts the update mode of the Main (0) or radio (1) processor.
-func (s *session) requestMode(ctx context.Context, component byte) error {
-	b, err := configQuery(ctx, s.config, 0x1f, component)
+// requestModeWith starts the update mode of the Main (0) or radio (1)
+// processor. Factory 7.1.5.4 Main drops its normal USB device as soon as it
+// accepts mode 0, sometimes before its acknowledgement leaves the controller.
+// Only a legacy Main switch may therefore continue without that reply; a
+// rejection that is received is still terminal, and the loader waiter still
+// requires the verified loader on the original USB port.
+//
+// The factory 7.1.5.4 0x1F handler in Main does not build a normal reply:
+// it leaves the request in the buffer, so the dispatcher recomputes its
+// checksum and returns the exact request echo, e.g.
+// 5a a5 1f 03 01 ... checksum, instead of 5a a5 1f 01 00 ... checksum.
+// Accept only that exact, checksummed echo and only from legacy Main.
+func requestModeWith(ctx context.Context, d port, component byte, legacy, allowMissingAck bool) (bool, error) {
+	b, acked, err := configReplyOptional(ctx, d, configFrame(0x1f, component), allowMissingAck, false)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	if !bytes.Equal(b[5:31], make([]byte, 26)) {
-		return fmt.Errorf("rejected (status %d)", b[5])
+	if !acked {
+		return false, nil
 	}
 
-	return nil
+	if b[3] == 1 && b[4] == 0 {
+		if !bytes.Equal(b[5:31], make([]byte, 26)) {
+			return false, fmt.Errorf("rejected (status %d)", b[5])
+		}
+
+		return true, nil
+	}
+
+	if legacy && b[3] == 3 && b[4] == component && bytes.Equal(b[5:31], make([]byte, 26)) {
+		return true, nil
+	}
+
+	return false, fmt.Errorf("invalid response to command 0x1f")
+}
+
+// requestMode starts the update mode with a required acknowledgement. Legacy
+// Main may answer 0x1F with its request echo; only Main mode may also proceed
+// without any reply.
+func (s *session) requestMode(ctx context.Context, component byte, legacy, allowMissingAck bool) error {
+	_, err := requestModeWith(ctx, s.config, component, legacy, allowMissingAck)
+	return err
 }
 
 // program updates a Telink chip. See updater.programMain for the Main one.
-func (s *session) program(ctx context.Context, img *image, out io.Writer) error {
+func (s *session) program(ctx context.Context, img *image, out io.Writer, legacy bool) error {
 	if s.kind != img.target {
 		return errors.New("target mismatch")
 	}
@@ -184,7 +294,7 @@ func (s *session) program(ctx context.Context, img *image, out io.Writer) error 
 
 	switch s.kind {
 	case rf:
-		if err := s.requestMode(ctx, 1); err != nil {
+		if err := s.requestMode(ctx, 1, legacy, false); err != nil {
 			return fmt.Errorf("RF mode: %w", err)
 		}
 	case dongle:

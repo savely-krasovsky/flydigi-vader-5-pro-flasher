@@ -8,6 +8,45 @@ import (
 	"testing/synctest"
 )
 
+func TestMainTransition(t *testing.T) {
+	img, err := parseImage(mainFixture(2000))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := attachment{kind: rf}
+
+	id := identity{main: 0x7154, version: 0x1026}
+	if err := checkTransition(a, id, img); err == nil || !strings.Contains(err.Error(), "update rf") {
+		t.Fatalf("legacy Main with old RF accepted: %v", err)
+	}
+
+	id.version = 0x1048
+	for _, si := range []uint16{0, 0x3517, 0x3518} {
+		id.si = si
+		if err := checkTransition(a, id, img); err == nil || !strings.Contains(err.Error(), "update SI") {
+			t.Fatalf("unsupported SI %04x accepted: %v", si, err)
+		}
+	}
+
+	id.si = 0x3605
+	if err := checkTransition(a, id, img); err != nil {
+		t.Fatal(err)
+	}
+
+	img.legacy = true
+
+	id.version = 0x1026
+	if err := checkTransition(a, id, img); err != nil {
+		t.Fatalf("legacy Main image blocked: %v", err)
+	}
+
+	img.legacy = false
+	if err := checkTransition(attachment{kind: dongle}, id, img); err != nil {
+		t.Fatalf("receiver checked as wired Main update: %v", err)
+	}
+}
+
 func TestUpdate(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
@@ -130,6 +169,107 @@ func TestUpdate(t *testing.T) {
 					t.Fatal(log.String())
 				}
 			})
+		})
+	}
+}
+
+func TestLegacyRFEchoUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		img, err := parseImage(fixture(rf, 516))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		stream := reports(img.data)
+		s, c, p := probeFixture(rf, 0x7154, 0x1026, 1)
+		s.location = "USB(1)"
+		a := s.attachment
+
+		_, c2, p2 := probeFixture(rf, 0x7154, 0x1026, 1)
+		c.replies = append(c.replies, c2.replies...)
+		c.replies = append(c.replies, legacyModeEcho(1))
+		p.replies = append(p.replies, p2.replies...)
+		p.replies = append(p.replies, echo(stream, false).replies...)
+		closed := false
+		s.close = func() { closed = true }
+
+		var log bytes.Buffer
+
+		u := updater{
+			out:      &log,
+			discover: func() (attachment, error) { return a, nil },
+			open: func(attachment) (*session, error) {
+				if !closed {
+					return s, nil
+				}
+
+				next, _, ota := probeFixture(rf, 0x7154, 0x1026, 1)
+				next.attachment = a
+				next.close = func() {}
+
+				le.PutUint32(ota.replies[0][8:], img.crc)
+
+				return next, nil
+			},
+			ensureIdle: func() error { return nil },
+			confirm:    func(*image) error { return nil },
+		}
+
+		if err := u.run(t.Context(), img, true); err != nil {
+			t.Fatalf("error %v, log %s", err, log.String())
+		}
+
+		cfgCount, otaCount := 5, 2+len(stream)
+		if !closed || len(c.writes) != cfgCount || len(p.writes) != otaCount {
+			t.Fatalf("closed=%t config=%d vendor=%d", closed, len(c.writes), len(p.writes))
+		}
+
+		if !strings.Contains(log.String(), "Verified rf ") {
+			t.Fatal(log.String())
+		}
+	})
+}
+
+func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
+	for _, legacy := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			main, mode := uint16(0x7228), byte(0)
+			if !legacy {
+				main, mode = 0x7154, 1
+			}
+
+			before, _, _ := probeFixture(rf, main, 0x1048, mode)
+
+			id, err := probe(t.Context(), before)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			a := before.attachment
+			opens := 0
+			u := updater{
+				discover: func() (attachment, error) { return a, nil },
+				open: func(attachment) (*session, error) {
+					opens++
+					if opens == 2 {
+						if legacy {
+							main, mode = 0x7154, 1
+						} else {
+							main, mode = 0x7228, 0
+						}
+					}
+
+					next, _, _ := probeFixture(rf, main, 0x1048, mode)
+					next.close = func() {}
+
+					return next, nil
+				},
+			}
+
+			_, err = u.checkReturn(t.Context(), a, id, &image{target: mainChip, legacy: legacy})
+			if err != nil || opens != 2 {
+				t.Fatalf("legacy target %t after %d probes: %v", legacy, opens, err)
+			}
 		})
 	}
 }

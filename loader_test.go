@@ -61,6 +61,23 @@ func TestMainImage(t *testing.T) {
 	}
 }
 
+func TestFactoryMainLegacy(t *testing.T) {
+	path := os.Getenv("VADER5_MAIN_7154")
+	if path == "" {
+		t.Skip("set VADER5_MAIN_7154 to the stock .bin")
+	}
+
+	img, err := readImage(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if img.target != mainChip || !img.legacy ||
+		fmt.Sprintf("%x", img.digest) != "3b81a4ad188da14afd97384dae24f5bbd1e1434468a850ec5555eaf1fa3c637d" {
+		t.Fatal("wrong legacy factory image")
+	}
+}
+
 func TestFactoryMain(t *testing.T) {
 	path := os.Getenv("VADER5_MAIN_7228")
 	if path == "" {
@@ -412,5 +429,121 @@ func TestNoActivationAfterDeadline(t *testing.T) {
 
 	if err := stage(ctx, new(fakeLoader), img, io.Discard); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		img, err := parseImage(mainFixture(2000))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		s, c, p := probeFixture(rf, 0x7154, 0x1048, 1)
+		s.location = "USB(1)"
+		a := s.attachment
+		_, c2, p2 := probeFixture(rf, 0x7154, 0x1048, 1)
+		c.replies = append(c.replies, c2.replies...)
+		p.replies = append(p.replies, p2.replies...)
+		// Deliberately no 0x1F reply: 7.1.5.4 switches without an ACK.
+
+		closed := false
+		s.close = func() { closed = true }
+
+		l := new(fakeLoader)
+		w := &fakeWaiter{l: l, ready: func() bool { return closed }}
+
+		var log bytes.Buffer
+
+		u := updater{
+			out:      &log,
+			discover: func() (attachment, error) { return a, nil },
+			open: func(attachment) (*session, error) {
+				if !closed {
+					return s, nil
+				}
+
+				next, _, _ := probeFixture(rf, 0x7228, 0x1048, 0)
+				next.attachment = a
+				next.close = func() {}
+
+				return next, nil
+			},
+			prepareLoader: func(attachment) (loaderWaiter, error) { return w, nil },
+			ensureIdle:    func() error { return nil },
+			confirm:       func(*image) error { return nil },
+		}
+
+		if err := u.run(t.Context(), img, true); err != nil {
+			t.Fatalf("%v\n%s", err, &log)
+		}
+
+		if !closed || !l.closed || l.resets != 1 || !bytes.Equal(l.slot, img.data) {
+			t.Fatal("legacy no-ACK update did not complete through the loader")
+		}
+
+		if !strings.Contains(log.String(), "did not acknowledge") {
+			t.Fatalf("missing no-ACK note in log: %s", &log)
+		}
+	})
+}
+
+// Factory 7.1.5.4 Main can leave normal mode without acknowledging 0x1F.
+// The loader must still appear on the original port; a received rejection
+// and a modern firmware that stays silent remain terminal.
+func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
+	img, err := parseImage(mainFixture(2000))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		legacy  bool
+		replies [][]byte
+		ok      bool
+		opened  bool
+		mention string
+	}{
+		{"legacy no ack", true, nil, true, true, "did not acknowledge"},
+		{"legacy rejected", true, [][]byte{reply(0x1f, 1)}, false, false, "rejected"},
+		{"legacy bad response", true, [][]byte{{0x5a, 0xa5, 0x1f, 1, 0}}, false, false, "invalid response"},
+		{"modern no ack", false, nil, false, false, "context deadline exceeded"},
+		{"modern ack", false, [][]byte{reply(0x1f)}, true, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := &fakePort{replies: tc.replies}
+				closed := false
+				s := &session{config: cfg, close: func() { closed = true }}
+				l := new(fakeLoader)
+				w := &fakeWaiter{l: l, ready: func() bool { return closed }}
+
+				var log bytes.Buffer
+
+				u := updater{out: &log}
+
+				err := u.programMain(t.Context(), s, w, img, tc.legacy)
+				if (tc.ok && err != nil) || (!tc.ok && (err == nil || !strings.Contains(err.Error(), tc.mention))) {
+					t.Fatalf("%v, log %s", err, log.String())
+				}
+
+				if !tc.ok && closed {
+					t.Fatal("normal device closed after terminal failure")
+				}
+
+				if tc.ok {
+					if !closed || !l.closed || !bytes.Equal(l.slot, img.data) {
+						t.Fatalf("closed=%t loader=%t", closed, l.closed)
+					}
+				} else if l.meta != nil || len(l.writes) != 0 {
+					t.Fatal("wrote to loader after failed mode switch")
+				}
+
+				if tc.mention != "" && !strings.Contains(log.String()+fmt.Sprint(err), tc.mention) {
+					t.Fatalf("missing %q in %q, %v", tc.mention, log.String(), err)
+				}
+			})
+		})
 	}
 }
