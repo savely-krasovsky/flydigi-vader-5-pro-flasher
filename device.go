@@ -26,6 +26,10 @@ type session struct {
 	close       func()
 }
 
+// legacyMain reports whether Main speaks the 7.1.x variant of the protocol. It
+// differs in the connection byte and in the reply to command 0x1f.
+func legacyMain(main uint16) bool { return main < 0x7200 }
+
 func version(n uint16) string {
 	return fmt.Sprintf("%x.%x.%x.%x", n>>12, (n>>8)&15, (n>>4)&15, n&15)
 }
@@ -55,10 +59,9 @@ func configFrame(cmd byte, payload ...byte) [33]byte {
 	return req
 }
 
-// Legacy receiver 0.4.6.7 inserts its version into a Main information
-// reply after Main computes its checksum. Reconstruct the checksum over the
-// original zero version bytes only for the identified receiver interface and
-// the two supported Main firmware versions.
+// Receiver 0.4.6.7 inserts its version into the information reply after Main
+// has computed the checksum. Accept the checksum over the original zero bytes
+// for that receiver only.
 func legacyReceiverInfoChecksum(b []byte) bool {
 	if len(b) != 32 || b[2] != 1 || b[3] != 1 || b[4] != 0 ||
 		b[5] != 130 || b[12]>>4 != 4 || b[17] != 4 || b[18] != 0x67 {
@@ -66,11 +69,16 @@ func legacyReceiverInfoChecksum(b []byte) bool {
 	}
 
 	main, err := bcd(b[15], b[16])
-	if err != nil || (main != 0x7154 && main != 0x7228) {
+	if err != nil {
 		return false
 	}
 
-	if (main == 0x7154 && b[6] != 2) || (main == 0x7228 && b[6] != 1) {
+	want := byte(1)
+	if legacyMain(main) {
+		want = 2
+	}
+
+	if b[6] != want {
 		return false
 	}
 
@@ -96,7 +104,7 @@ func configReplyOptional(ctx context.Context, d port, req [33]byte, allowMissing
 	for {
 		b, err := read(readCtx, d)
 		if err != nil {
-			// Main 7.1.5.4 can leave normal mode without sending the 0x1F
+			// Main 7.1.x can leave normal mode without sending the 0x1F
 			// acknowledgement. The caller still has to find the verified loader
 			// on the same USB port before doing anything else.
 			if allowMissingAck && ctx.Err() == nil {
@@ -158,15 +166,14 @@ func probe(ctx context.Context, s *session) (identity, error) {
 		return id, err
 	}
 
-	id.si, err = bcd(h[19], h[20])
-	if err != nil {
-		return id, err
-	}
+	// Informational only, so an odd value must not stop a query. It is zero
+	// until the companion board has answered Main.
+	id.si = uint16(h[19])<<8 | uint16(h[20])
 
 	// The F5 reports connection byte 0 on a cable and 1 over the receiver in
 	// current firmware (Main 7.2.x). Legacy 7.1.x firmware used 1 and 2 for
 	// the same two connections.
-	legacy := id.main < 0x7200
+	legacy := legacyMain(id.main)
 	i := 27
 
 	switch s.kind {

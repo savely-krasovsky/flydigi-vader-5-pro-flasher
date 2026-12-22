@@ -44,22 +44,13 @@ func enumerate() ([]hid.DeviceInfo, error) {
 	var infos []hid.DeviceInfo
 
 	for h, err := range hid.Enumerate(hid.WithVendorID(vendorID), hid.WithProductID(productID)) {
-		// The library yields a nil device for metadata errors of unrelated HID
-		// nodes that did not match the VID and PID filters.
-		if h == nil {
+		// The library may report metadata errors for unrelated HID devices.
+		if h == nil || !relevant(h) {
 			continue
 		}
 
 		if err != nil {
 			return nil, fmt.Errorf("HID metadata: %w", err)
-		}
-
-		if err := enrichHIDInfo(h); err != nil {
-			return nil, fmt.Errorf("HID metadata: %w", err)
-		}
-
-		if !relevant(h) {
-			continue
 		}
 
 		infos = append(infos, *h)

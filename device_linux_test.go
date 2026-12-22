@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/telesma-app/hid"
 )
 
 func TestUSBParent(t *testing.T) {
@@ -71,37 +69,5 @@ func TestUSBIdentity(t *testing.T) {
 		if err := checkUSBIdentity(dir); (err == nil) != tc.ok {
 			t.Errorf("%s:%s: %v", tc.vid, tc.pid, err)
 		}
-	}
-}
-
-func TestEnrichHIDInfo(t *testing.T) {
-	root := t.TempDir()
-	old := hidrawClassDir
-	hidrawClassDir = filepath.Join(root, "hidraw")
-
-	t.Cleanup(func() { hidrawClassDir = old })
-
-	descDir := filepath.Join(hidrawClassDir, "hidraw7", "device")
-	if err := os.MkdirAll(descDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	// The dependency reports Usage 1 for this descriptor; the first usage is 0.
-	desc := append([]byte{0x06, 0xef, 0xff, 0x09, 0x00, 0xa1, 0x01, 0x85, 0x05}, otaDescriptor(rf)[9:]...)
-	if err := os.WriteFile(filepath.Join(descDir, "report_descriptor"), desc, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	h := hid.DeviceInfo{Path: "/dev/hidraw7", UsagePage: 0xffef, Usage: 1}
-	if err := enrichHIDInfo(&h); err != nil {
-		t.Fatal(err)
-	}
-
-	if h.UsagePage != 0xffef || h.Usage != 0 {
-		t.Fatalf("got page %#04x usage %#04x", h.UsagePage, h.Usage)
-	}
-
-	if err := enrichHIDInfo(&hid.DeviceInfo{Path: "/dev/hidraw8"}); err == nil {
-		t.Fatal("accepted a missing report descriptor")
 	}
 }

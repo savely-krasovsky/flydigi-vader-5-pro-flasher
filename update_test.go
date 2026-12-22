@@ -22,14 +22,6 @@ func TestMainTransition(t *testing.T) {
 	}
 
 	id.version = 0x1048
-	for _, si := range []uint16{0, 0x3517, 0x3518} {
-		id.si = si
-		if err := checkTransition(a, id, img); err == nil || !strings.Contains(err.Error(), "update SI") {
-			t.Fatalf("unsupported SI %04x accepted: %v", si, err)
-		}
-	}
-
-	id.si = 0x3605
 	if err := checkTransition(a, id, img); err != nil {
 		t.Fatal(err)
 	}
@@ -271,5 +263,47 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 				t.Fatalf("legacy target %t after %d probes: %v", legacy, opens, err)
 			}
 		})
+	}
+}
+
+// An old or unknown SI must neither block a query nor a Main update.
+func TestOldSIOnlyWarns(t *testing.T) {
+	img, err := parseImage(mainFixture(2000))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		si   [2]byte
+		warn bool
+	}{
+		{[2]byte{0, 0}, true},
+		{[2]byte{0x35, 0x18}, true},
+		{[2]byte{0x36, 0x05}, false},
+		{[2]byte{0xff, 0xff}, false},
+	} {
+		s, cfg, _ := probeFixture(rf, 0x7228, 0x1048, 0)
+		s.close = func() {}
+		h := cfg.replies[1]
+		h = h[len(h)-32:]
+		copy(h[19:], tc.si[:])
+		h[31] = sum(h[2:31])
+
+		var log bytes.Buffer
+
+		u := updater{
+			out:           &log,
+			discover:      func() (attachment, error) { return s.attachment, nil },
+			open:          func(attachment) (*session, error) { return s, nil },
+			prepareLoader: func(attachment) (loaderWaiter, error) { return new(fakeWaiter), nil },
+		}
+
+		if err := u.run(t.Context(), img, false); err != nil {
+			t.Fatalf("SI %x: %v", tc.si, err)
+		}
+
+		if strings.Contains(log.String(), "Warning: SI") != tc.warn {
+			t.Errorf("SI %x: %s", tc.si, &log)
+		}
 	}
 }

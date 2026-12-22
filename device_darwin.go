@@ -14,9 +14,6 @@ import (
 
 const permissionHint = "allow the terminal in Privacy & Security > Input Monitoring, or run with sudo"
 
-// IOKit HID metadata already reports zero usages correctly.
-func enrichHIDInfo(*hid.DeviceInfo) error { return nil }
-
 func findDevice() (usbDevice, []hid.DeviceInfo, error) {
 	infos, err := enumerate()
 	if err != nil {

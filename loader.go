@@ -215,7 +215,7 @@ func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, i
 	}
 
 	if !acked {
-		fmt.Fprintln(u.out, "Main 7.1.5.4 did not acknowledge the mode switch; waiting for the loader on the same USB port.")
+		fmt.Fprintln(u.out, "Main did not acknowledge the mode switch; waiting for the loader on the same USB port.")
 	}
 
 	// The normal USB device is about to disappear.

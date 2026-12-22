@@ -98,6 +98,8 @@ func TestProbeFactorySets(t *testing.T) {
 	}{
 		{"legacy wired", rf, 0x7154, 0x1026, 1},
 		{"legacy receiver", dongle, 0x7154, 0x0467, 2},
+		{"7.1.4.4 wired", rf, 0x7144, 0x1026, 1},
+		{"7.1.4.4 receiver", dongle, 0x7144, 0x0467, 2},
 		{"current wired", rf, 0x7228, 0x1048, 0},
 		{"current receiver", dongle, 0x7228, 0x0485, 1},
 		// The documented transition updates RF before Main.
@@ -334,9 +336,9 @@ func TestLegacyRFEchoAck(t *testing.T) {
 }
 
 func TestLegacyReceiverInfoChecksum(t *testing.T) {
-	for _, main := range []uint16{0x7154, 0x7228} {
+	for _, main := range []uint16{0x7144, 0x7154, 0x7228} {
 		mode := byte(1)
-		if main == 0x7154 {
+		if legacyMain(main) {
 			mode = 2
 		}
 

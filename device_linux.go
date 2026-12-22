@@ -13,8 +13,6 @@ import (
 
 const permissionHint = "run with sudo or add the udev rule from the README"
 
-var hidrawClassDir = "/sys/class/hidraw"
-
 func findDevice() (usbDevice, []hid.DeviceInfo, error) {
 	infos, err := enumerate()
 	if err != nil {
@@ -22,7 +20,7 @@ func findDevice() (usbDevice, []hid.DeviceInfo, error) {
 	}
 
 	d, err := singleDevice(infos, func(h hid.DeviceInfo) (string, error) {
-		parent, err := usbParent(filepath.Join(hidrawClassDir, filepath.Base(h.Path), "device"))
+		parent, err := usbParent(filepath.Join("/sys/class/hidraw", filepath.Base(h.Path), "device"))
 		if err != nil {
 			return "", err
 		}
@@ -31,28 +29,6 @@ func findDevice() (usbDevice, []hid.DeviceInfo, error) {
 	})
 
 	return d, infos, err
-}
-
-// enrichHIDInfo replaces the dependency's Linux Usage with the first top-level
-// Usage from the sysfs report descriptor. The library's reportparser treats
-// Usage 0 as unset, so an OTA descriptor (Usage 0 followed by Usage 1) was
-// reported as Usage 1 and rejected by pair.
-func enrichHIDInfo(h *hid.DeviceInfo) error {
-	path := filepath.Join(hidrawClassDir, filepath.Base(h.Path), "device", "report_descriptor")
-
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-
-	page, usage, err := descriptorUsage(b)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-
-	h.UsagePage, h.Usage = page, usage
-
-	return nil
 }
 
 func checkUSBIdentity(path string) error {

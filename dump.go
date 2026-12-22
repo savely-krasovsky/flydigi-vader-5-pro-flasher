@@ -192,7 +192,7 @@ func (u *updater) dump(ctx context.Context, o options) error {
 		return err
 	}
 
-	data, err := u.readMain(ctx, s, w, o, id.main < 0x7200)
+	data, err := u.readMain(ctx, s, w, o, legacyMain(id.main))
 	if err == nil {
 		_, err = f.Write(data)
 	}
@@ -223,7 +223,7 @@ func (u *updater) readMain(ctx context.Context, s *session, w loaderWaiter, o op
 	}
 
 	if !acked {
-		fmt.Fprintln(u.out, "Main 7.1.5.4 did not acknowledge the mode switch; waiting for the loader on the same USB port.")
+		fmt.Fprintln(u.out, "Main did not acknowledge the mode switch; waiting for the loader on the same USB port.")
 	}
 
 	// The normal USB device is about to disappear.
