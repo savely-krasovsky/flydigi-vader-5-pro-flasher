@@ -5,7 +5,8 @@
 
 Experimental command-line updater for the Flydigi Vader 5 Pro (F5). It updates
 the MH2113 main processor and the Telink B80 radio processor inside the
-controller, and the Telink B80 chip of the USB receiver. It writes local `.bin`
+controller, and the Telink B80 chip of the USB receiver. Experimental native JieLi SI
+updates are available on Linux and Windows (see below). It writes local `.bin`
 images, including custom builds that keep the factory version number.
 
 > [!TIP]
@@ -67,10 +68,11 @@ Updating `main` is not supported on macOS.
 
 ```text
 flydigi-vader-5-pro-flasher inspect
-flydigi-vader-5-pro-flasher verify [main|rf|dongle] IMAGE.bin
+flydigi-vader-5-pro-flasher verify [main|rf|dongle|si] IMAGE
 flydigi-vader-5-pro-flasher flash [--dry-run] main IMAGE.bin
 flydigi-vader-5-pro-flasher flash [--dry-run] rf IMAGE.bin
 flydigi-vader-5-pro-flasher flash [--dry-run] dongle IMAGE.bin
+flydigi-vader-5-pro-flasher flash --loader LOADER --source OLD.ufw --backup BACKUP.bin si NEW.ufw
 flydigi-vader-5-pro-flasher dump [--start ADDR] [--size BYTES] FILE.bin
 flydigi-vader-5-pro-flasher --version
 ```
@@ -85,6 +87,60 @@ Connect exactly one USB device:
 | `rf` | Radio processor inside the controller | Controller over a data cable, receiver unplugged |
 | `dongle` | USB receiver | Receiver, with the controller awake and paired over 2.4 GHz |
 
+### Experimental SI support
+
+The Linux implementation has successfully programmed a wired F5 from
+SI 3.5.1.8 to 3.6.0.5 with Main 7.1.5.4 and RF 1.0.4.8. The physical
+write, two full readbacks, unchanged protected tail and reported version
+after restart were verified. The integrated entry/exit CLI is new; Windows
+uses native OS SCSI pass-through with the same checks, but has **not been
+tested on Windows hardware**. macOS does not support SI.
+
+Use the exact original 3.5.1.8 and 3.6.0.5 UFW images and the pinned
+`br23loader.bin` from the [public jl-uboot-tool repository](https://github.com/kagaimiq/jl-uboot-tool/tree/main/data/loaderblobs/usb).
+The Go program neither loads nor executes a vendor DLL. The RAM loader is
+provided externally as a binary, not bundled; its source and redistribution
+rights are not asserted here. No firmware, recovery dump, vendor keys or
+proprietary DLLs are included. The only supported SI transition is the
+exact verified factory combination; arbitrary SI builds and downgrades
+are refused.
+
+```sh
+flydigi-vader-5-pro-flasher verify si si_chip_V3605.ufw
+flydigi-vader-5-pro-flasher flash --dry-run si si_chip_V3605.ufw
+flydigi-vader-5-pro-flasher flash --loader br23loader.bin --source si_chip_V3518.ufw --backup si-before.bin si si_chip_V3605.ufw
+```
+
+SI requires administrator/root access to the exact storage interface.
+On Linux, use a USB bus with only the controller and its upstream hubs.
+The program temporarily suppresses automatic binding of the intermediate
+Nintendo HID interface on that isolated bus, explicitly authorizes the
+BR23 mass-storage interface, and restores the original authorization
+default. If a valid SCSI node never appears, it stops without writing flash.
+On Windows it waits for the storage driver on the original physical USB
+port, verifies the BR23 USB parent and disk interface, then uses
+[IOCTL_SCSI_PASS_THROUGH_DIRECT](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddscsi/ni-ntddscsi-ioctl_scsi_pass_through_direct).
+It never selects a disk by a guessed number or drive letter.
+
+Before writing, it checks both UFW containers and pinned loader hash,
+verifies the RAM upload, reads the source flash twice, checks the exact
+source payload and saves and verifies a new full 512 KiB backup. The
+ordinary interactive confirmation is required. Each erase and page write
+is independently read back, and the final full flash is read twice to
+verify the complete target payload plus the unchanged 290816-byte region
+outside it. Finally the integrated CLI verifies the original Main/RF
+identity, UID and new SI version after restart. A failed operation is not
+retried automatically. Do not disconnect in an uncertain write state.
+
+For developers, `inspect-si-loader`, `probe-si-ram`, `dump-si-open`,
+and `reset-si-open-loader` expose the corresponding
+manual steps for an already-entered BR23 at the port reported by
+`inspect`. The only persistent write command requires normal F5 identification and the integrated board-identity check; no raw manual write command is exposed.
+The public protocol and UFW format references are
+[jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool),
+[jl-misctools](https://github.com/kagaimiq/jl-misctools), and
+[JieLi new firmware format](https://kagaimiq.github.io/jielie/datafmt/newfw.html).
+
 ### Firmware versions
 
 | Factory set | Main | RF | Receiver |
@@ -97,8 +153,9 @@ Flydigi changed the USB protocol between the two sets. The updater speaks both.
 To move from 7.1.x to 7.2.2.8, update in this order:
 
 1. SI, the companion chip of the controller. `inspect` shows its version. This
-   tool cannot update it, so use Flydigi's software. An SI older than 3.6.0.5
-   gives a warning, because the upgrade has only been tested with that version.
+   tool provides experimental native SI support for the verified transition
+   described above; for other versions use the official software. An SI older
+   than 3.6.0.5 gives a warning for Main upgrades.
 2. `rf`, to 1.0.4.8 or later. An older RF stops a Main update.
 3. `main`.
 4. `dongle`, with the cable unplugged.

@@ -175,6 +175,10 @@ func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, 
 }
 
 func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error {
+	if img != nil && img.target == siChip && writeEnabled {
+		return errors.New("SI writes require the dedicated native SI workflow")
+	}
+
 	a, err := u.discover()
 	if err != nil {
 		return err
@@ -198,6 +202,16 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s, SI %s, %s %s, active CRC %08x\n", a.location, version(id.main), version(id.si), a.kind, version(id.version), id.crc)
 
 	if img == nil {
+		return nil
+	}
+
+	if img.target == siChip {
+		if err := checkSITransition(id, img); err != nil {
+			return err
+		}
+
+		fmt.Fprintf(u.out, "Dry run: SI %s -> %s; no update mode entered, no flash written.\n", version(id.si), version(siVersion(img)))
+
 		return nil
 	}
 
