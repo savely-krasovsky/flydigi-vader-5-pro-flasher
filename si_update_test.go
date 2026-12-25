@@ -6,20 +6,13 @@ import (
 )
 
 func TestSISwitchFrame(t *testing.T) {
-	for _, wp := range []bool{false, true} {
-		b := siSwitchFrame(wp)
+	b := siSwitchFrame()
 
-		n := 32
-		if wp {
-			n = 33
-		}
+	want := make([]byte, 33)
+	copy(want, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2, 0x24})
 
-		want := make([]byte, n)
-		copy(want, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2, 0x24})
-
-		if !bytes.Equal(b, want) || sum(b[3:6]) != b[6] {
-			t.Fatalf("legacy SI SwitchUsb frame incorrect: %x", b)
-		}
+	if !bytes.Equal(b, want) || sum(b[3:6]) != b[6] {
+		t.Fatalf("legacy SI SwitchUsb frame incorrect: %x", b)
 	}
 }
 func TestSINormalIdentity(t *testing.T) {

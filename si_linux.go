@@ -17,8 +17,10 @@ import (
 
 const (
 	siLoaderUSB = "4c4a:2342"
-	// Linux UAPI <scsi/sg.h>: reads must use SG_DXFER_FROM_DEV (-3).
+	// Linux UAPI <scsi/sg.h>: SG_IO, SG_DXFER_FROM_DEV and SG_DXFER_TO_DEV.
+	siSGIO               = 0x2285
 	siSGFromDevice int32 = -3
+	siSGToDevice   int32 = -2
 )
 
 type siSG struct {
@@ -136,6 +138,33 @@ func newSIInquiryHeader(data, sense []byte, cmd *[6]byte) siSGIOHeader {
 	}
 }
 
+// siSGExchange runs one SG_IO request with a five-second limit and returns
+// the completed header. The caller judges the status and the residual.
+func siSGExchange(fd int, out bool, cdb, data []byte) (siSGIOHeader, error) {
+	dir := siSGFromDevice
+	if out {
+		dir = siSGToDevice
+	}
+
+	sense := make([]byte, 64)
+	h := siSGIOHeader{
+		interfaceID: 'S', direction: dir, cmdLen: byte(len(cdb)), maxSense: byte(len(sense)),
+		transferLen: uint32(len(data)), data: unsafe.Pointer(unsafe.SliceData(data)),
+		command: unsafe.Pointer(unsafe.SliceData(cdb)), sense: unsafe.Pointer(unsafe.SliceData(sense)), timeout: 5000,
+	}
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), siSGIO, uintptr(unsafe.Pointer(&h)))
+
+	runtime.KeepAlive(data)
+	runtime.KeepAlive(cdb)
+	runtime.KeepAlive(sense)
+
+	if errno != 0 {
+		return h, errno
+	}
+
+	return h, nil
+}
+
 func checkSIInquiry(b []byte, h siSGIOHeader) error {
 	if h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 || h.info&1 != 0 || h.residual != 0 {
 		return fmt.Errorf("SI INQUIRY incomplete or failed (status=%d host=%d driver=%d resid=%d)", h.status, h.hostStatus, h.driverStatus, h.residual)
@@ -229,7 +258,7 @@ func withSILoaderLocked(ctx context.Context, location string, writeRAM bool, act
 	cmd := [6]byte{0x12, 0, 0, 0, 36, 0}
 
 	h := newSIInquiryHeader(data, sense, &cmd)
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), 0x2285, uintptr(unsafe.Pointer(&h)))
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), siSGIO, uintptr(unsafe.Pointer(&h)))
 
 	runtime.KeepAlive(data)
 	runtime.KeepAlive(cmd)
@@ -247,7 +276,7 @@ func withSILoaderLocked(ctx context.Context, location string, writeRAM bool, act
 		return err
 	}
 
-	fmt.Printf("BR23 UBOOT1.00 at %s (%s). Read-only INQUIRY verified. No update mode entered and no flash written.\n", location, d.name)
+	fmt.Printf("BR23 UBOOT1.00 at %s (%s), INQUIRY verified.\n", location, d.name)
 
 	if action != nil {
 		return action(fd, check)

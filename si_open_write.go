@@ -52,7 +52,7 @@ func validateSIOpenCommand(out bool, c [16]byte, data []byte, writeEnabled bool)
 	return nil
 }
 
-func readSIOpenRange(ctx context.Context, xfer siReadOnlyExchange, addr uint32, size int) ([]byte, error) {
+func readSIOpenRange(ctx context.Context, xfer siExchange, addr uint32, size int) ([]byte, error) {
 	// Loader buffer is 256. For the temporary 64-byte header read, use the
 	// same 256-byte transfer but only compare the requested leading bytes.
 	if size <= 0 || size > siSectorSize || addr%256 != 0 || uint64(addr)+uint64(size) > siPhysicalFlashSize {
@@ -76,7 +76,7 @@ func readSIOpenRange(ctx context.Context, xfer siReadOnlyExchange, addr uint32, 
 // Every erase must read back all FF and every page write must match exactly.
 // No retry, even after an uncertain ACK. The original, verified physical
 // dump and full postflight read preserve all bytes outside the stock range.
-func executeSIOpenPlan(ctx context.Context, xfer siReadOnlyExchange, original, target []byte) error {
+func executeSIOpenPlan(ctx context.Context, xfer siExchange, original, target []byte) error {
 	if len(original) != siPhysicalFlashSize || len(target) != siFlashSize {
 		return errors.New("invalid SI physical or target image size")
 	}

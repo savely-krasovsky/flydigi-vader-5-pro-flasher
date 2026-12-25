@@ -17,7 +17,7 @@ type siStep struct {
 
 // Construct a purely offline plan, matching the successful factory 3605
 // trace including the temporary header, individual erase checks, delayed
-// header sectors and final readback CRC requests. No executor exists yet.
+// header sectors and final readback CRC requests. See executeSIOpenPlan.
 func buildSIPlan(img *image) ([]siStep, error) {
 	flash, err := siFactoryPayload(img)
 	if err != nil {

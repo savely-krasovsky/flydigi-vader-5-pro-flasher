@@ -20,7 +20,7 @@ func dumpSIOpen(ctx context.Context, location, loaderPath, output string) error 
 		return errors.New("output already exists or could not be checked")
 	}
 
-	return withSIOpenDevice(ctx, location, func(xfer siReadOnlyExchange, enable func(bool), check func() error) error {
+	return withSIOpenDevice(ctx, location, func(xfer siExchange, enable func(bool), check func() error) error {
 		data, err := readSIPhysicalFlash(ctx, blob, xfer)
 		if err != nil {
 			return err

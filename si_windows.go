@@ -366,7 +366,7 @@ func withSIWindowsDiskLocked(ctx context.Context, location string, action func(w
 	return action(h, check)
 }
 
-func withSIOpenDevice(ctx context.Context, location string, action func(siReadOnlyExchange, func(bool), func() error) error) error {
+func withSIOpenDevice(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
 	release, err := lockDevice()
 	if err != nil {
 		return err
@@ -376,7 +376,7 @@ func withSIOpenDevice(ctx context.Context, location string, action func(siReadOn
 	return withSIOpenDeviceLocked(ctx, location, action)
 }
 
-func withSIOpenDeviceLocked(ctx context.Context, location string, action func(siReadOnlyExchange, func(bool), func() error) error) error {
+func withSIOpenDeviceLocked(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
 	return withSIWindowsDiskLocked(ctx, location, func(h windows.Handle, check func() error) error {
 		enabled := false
 		xfer := func(ctx context.Context, out bool, cdb [16]byte, data []byte) error {
@@ -406,7 +406,7 @@ func probeSILoader(ctx context.Context, location string) error {
 	return withSIWindowsDisk(ctx, location, func(windows.Handle, func() error) error { return nil })
 }
 func probeSIRAM(ctx context.Context, location string) error {
-	return withSIOpenDevice(ctx, location, func(xfer siReadOnlyExchange, _ func(bool), _ func() error) error {
+	return withSIOpenDevice(ctx, location, func(xfer siExchange, _ func(bool), _ func() error) error {
 		if err := verifySIRAM(ctx, xfer); err != nil {
 			return err
 		}

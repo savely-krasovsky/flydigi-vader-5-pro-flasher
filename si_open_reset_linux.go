@@ -5,10 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
-	"unsafe"
-
-	"golang.org/x/sys/unix"
 )
 
 // Reset is separate from all read/erase/program paths. Only the exact public
@@ -54,17 +50,12 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 		}
 
 		c := siOpenCDB(0xfc0c, 1, 0, nil)
-		sense := make([]byte, 64)
-		h := siSGIOHeader{interfaceID: 'S', direction: siSGFromDevice, cmdLen: 16, maxSense: 64, transferLen: 16, data: unsafe.Pointer(&r[0]), command: unsafe.Pointer(&c[0]), sense: unsafe.Pointer(&sense[0]), timeout: 5000}
-		_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), 0x2285, uintptr(unsafe.Pointer(&h)))
+		h, err := siSGExchange(fd, false, c[:], r)
 
-		runtime.KeepAlive(r)
-		runtime.KeepAlive(c)
-		runtime.KeepAlive(sense)
 		fmt.Println("Requested the public BR23 loader to run its existing app; no flash write. Verify USB re-enumeration and version.")
 
-		if errno != 0 || h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 {
-			return fmt.Errorf("reset response interrupted: errno %v, status %d host %d driver %d; do not retry before checking USB", errno, h.status, h.hostStatus, h.driverStatus)
+		if err != nil || h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 {
+			return fmt.Errorf("reset response interrupted: %v, status %d host %d driver %d; do not retry before checking USB", err, h.status, h.hostStatus, h.driverStatus)
 		}
 
 		return nil

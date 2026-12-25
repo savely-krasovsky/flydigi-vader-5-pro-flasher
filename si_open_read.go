@@ -17,7 +17,7 @@ const siPhysicalFlashSize = 524288
 // Public jl-uboot-tool protocol and user-supplied BR23 loader blob.
 // No DLL execution or extraction, and no loader binary redistributed.
 // Host side uses only the explicitly tagged, independently verified commands.
-type siReadOnlyExchange func(context.Context, bool, [16]byte, []byte) error
+type siExchange func(context.Context, bool, [16]byte, []byte) error
 
 func siOpenCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
 	var c [16]byte
@@ -52,8 +52,8 @@ func verifyOpenLoader(blob []byte) error {
 }
 
 // Upload only a pinned, publicly distributed RAM loader, verify each packet,
-// and expose read-only flash operations. Never issues erase/program/key writes.
-func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siReadOnlyExchange) error {
+// and check the NOR identity. It issues no erase, program or key writes itself.
+func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) error {
 	if err := verifyOpenLoader(loader); err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siReadOnlyExch
 	return nil
 }
 
-func readSIOpenFlash(ctx context.Context, xfer siReadOnlyExchange) ([]byte, error) {
+func readSIOpenFlash(ctx context.Context, xfer siExchange) ([]byte, error) {
 	read := func() ([]byte, error) {
 		data := make([]byte, siPhysicalFlashSize)
 		for i := 0; i < len(data); i += 256 {
@@ -141,7 +141,7 @@ func readSIOpenFlash(ctx context.Context, xfer siReadOnlyExchange) ([]byte, erro
 	return first, nil
 }
 
-func readSIPhysicalFlash(ctx context.Context, loader []byte, xfer siReadOnlyExchange) ([]byte, error) {
+func readSIPhysicalFlash(ctx context.Context, loader []byte, xfer siExchange) ([]byte, error) {
 	if err := prepareSIOpenLoader(ctx, loader, xfer); err != nil {
 		return nil, err
 	}

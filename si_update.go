@@ -4,20 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"time"
 )
 
 // SwitchUsb 0x1f/02 is the legacy F5 SI command. Legacy packets place the
-// checksum directly after the payload; Windows HID needs one extra zero.
-func siSwitchFrame(windows bool) []byte {
-	n := 32
-	if windows {
-		n = 33
-	}
-
-	b := make([]byte, n)
+// checksum directly after the payload. Like every FFA0 request, the frame is
+// the zero report ID and a full 32-byte report on all systems.
+func siSwitchFrame() []byte {
+	b := make([]byte, 33)
 	copy(b, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2, 0x24})
 
 	return b
@@ -91,39 +86,9 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		return errors.New("SI requires --loader, --source and --backup")
 	}
 
-	b, err := os.ReadFile(loaderPath)
+	job, err := prepareSIJob(loaderPath, sourcePath, targetPath, backupPath)
 	if err != nil {
 		return err
-	}
-
-	if err := verifyOpenLoader(b); err != nil {
-		return err
-	}
-
-	source, err := readImage(sourcePath)
-	if err != nil {
-		return err
-	}
-
-	target, err := readImage(targetPath)
-	if err != nil {
-		return err
-	}
-
-	if source.target != siChip || target.target != siChip || siVersion(source) != 0x3518 || siVersion(target) != 0x3605 {
-		return errors.New("only verified stock SI 3518 -> 3605 supported")
-	}
-
-	if _, err := siFactoryPayload(source); err != nil {
-		return err
-	}
-
-	if _, err := siFactoryPayload(target); err != nil {
-		return err
-	}
-
-	if _, err := os.Lstat(backupPath); !os.IsNotExist(err) {
-		return errors.New("backup destination already exists or could not be checked")
 	}
 
 	if err := ensureIdle(); err != nil {
@@ -169,8 +134,18 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 
 	s.close()
 
-	if err := flashSIOpenWith(ctx, a.location, loaderPath, sourcePath, targetPath, backupPath, withSIOpenDeviceLocked); err != nil {
-		return err
+	if err := job.flash(ctx, a.location, withSIOpenDeviceLocked); err != nil {
+		if errors.Is(err, errSIWriteStarted) {
+			return err
+		}
+
+		// Nothing was erased or programmed, so the installed SI firmware is
+		// intact. Start it again instead of leaving the controller in BR23.
+		if e := resetSIOpenLoaderLocked(ctx, a.location); e != nil {
+			return fmt.Errorf("%w (no flash write was made; the controller may still be in BR23 mode, reconnect it: %v)", err, e)
+		}
+
+		return fmt.Errorf("%w (no flash write was made; the controller was asked to restart its SI firmware)", err)
 	}
 	// RUN_APP may disconnect USB before acknowledgement. Do not retry:
 	// only the same board with the verified target SI version proves success.

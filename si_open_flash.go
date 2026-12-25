@@ -8,51 +8,64 @@ import (
 	"os"
 )
 
-type siDeviceAccess func(context.Context, string, func(siReadOnlyExchange, func(bool), func() error) error) error
+type siDeviceAccess func(context.Context, string, func(siExchange, func(bool), func() error) error) error
 
-func flashSIOpenWith(ctx context.Context, location, loaderPath, sourcePath, targetPath, backupPath string, access siDeviceAccess) error {
+// errSIWriteStarted marks every failure after the first erase may have been
+// sent. Before that point the installed firmware is known to be intact.
+var errSIWriteStarted = errors.New("SI flash write was started")
+
+// siJob holds the inputs of an update, verified before the mode switch.
+type siJob struct {
+	loader, source, payload []byte
+	target                  *image
+	backup                  string
+}
+
+func prepareSIJob(loaderPath, sourcePath, targetPath, backupPath string) (*siJob, error) {
 	blob, err := os.ReadFile(loaderPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := verifyOpenLoader(blob); err != nil {
-		return err
+		return nil, err
 	}
 
 	source, err := readImage(sourcePath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	target, err := readImage(targetPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if source.target != siChip || target.target != siChip || siVersion(source) != 0x3518 || siVersion(target) != 0x3605 {
-		return errors.New("native physical writes currently restricted to exact factory 3518 -> 3605")
+		return nil, errors.New("native physical writes currently restricted to exact factory 3518 -> 3605")
 	}
 
 	sourcePayload, err := siFactoryPayload(source)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	targetPayload, err := siFactoryPayload(target)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if _, err := os.Lstat(backupPath); !os.IsNotExist(err) {
-		return errors.New("backup destination already exists or could not be checked")
+		return nil, errors.New("backup destination already exists or could not be checked")
 	}
 
-	if err := ensureIdle(); err != nil {
-		return err
-	}
+	return &siJob{blob, sourcePayload, targetPayload, target, backupPath}, nil
+}
 
-	return access(ctx, location, func(xfer siReadOnlyExchange, enable func(bool), check func() error) error {
+func (j *siJob) flash(ctx context.Context, location string, access siDeviceAccess) error {
+	blob, sourcePayload, targetPayload, target, backupPath := j.loader, j.source, j.payload, j.target, j.backup
+
+	return access(ctx, location, func(xfer siExchange, enable func(bool), check func() error) error {
 		before, err := readSIPhysicalFlash(ctx, blob, xfer)
 		if err != nil {
 			return err
@@ -101,16 +114,16 @@ func flashSIOpenWith(ctx context.Context, location, loaderPath, sourcePath, targ
 		enable(false)
 
 		if err != nil {
-			return fmt.Errorf("SI state uncertain: keep power connected, do not retry automatically: %w", err)
+			return fmt.Errorf("%w; SI state uncertain: keep power connected, do not retry automatically: %w", errSIWriteStarted, err)
 		}
 
 		after, err := readSIOpenFlash(ctx, xfer)
 		if err != nil {
-			return fmt.Errorf("program finished but postflight read failed; keep power connected: %w", err)
+			return fmt.Errorf("%w; program finished but postflight read failed; keep power connected: %w", errSIWriteStarted, err)
 		}
 
 		if !bytes.Equal(after[:siFlashSize], targetPayload) || !bytes.Equal(after[siFlashSize:], before[siFlashSize:]) {
-			return errors.New("native SI final readback mismatch; keep power connected and do not retry")
+			return fmt.Errorf("%w; native SI final readback mismatch; keep power connected and do not retry", errSIWriteStarted)
 		}
 
 		fmt.Println("Native SI 3605 written and verified byte-for-byte; preserved all bytes outside the stock firmware range. Restart controller and verify reported SI version before Main update.")

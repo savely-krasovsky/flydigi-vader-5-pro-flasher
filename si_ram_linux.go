@@ -4,10 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
-	"unsafe"
-
-	"golang.org/x/sys/unix"
 )
 
 func checkSIRAMResult(h siSGIOHeader) error {
@@ -16,8 +12,7 @@ func checkSIRAMResult(h siSGIOHeader) error {
 	}
 	// The observed BR23 ROM returns the full transfer size as residual for
 	// some vendor commands even when all data arrived. RAM readback is
-	// independently checked byte-for-byte; never extend this quirk to other
-	// chips or to INQUIRY, erase, flash-program, or unverified operations.
+	// independently checked byte-for-byte. INQUIRY never accepts a residual.
 	if h.residual != 0 && h.residual != siRAMProbeSize {
 		return errors.New("unexpected SI RAM transfer residual")
 	}
@@ -41,25 +36,9 @@ func probeSIRAM(ctx context.Context, location string) error {
 				return errors.New("SI RAM guard refused unexpected CDB")
 			}
 
-			direction := siSGFromDevice
-			if out {
-				direction = -2 // SG_DXFER_TO_DEV
-			}
-
-			sense := make([]byte, 64)
-			h := siSGIOHeader{
-				interfaceID: 'S', direction: direction, cmdLen: 16, maxSense: byte(len(sense)),
-				transferLen: siRAMProbeSize, data: unsafe.Pointer(&data[0]), command: unsafe.Pointer(&cdb[0]),
-				sense: unsafe.Pointer(&sense[0]), timeout: 5000,
-			}
-			_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), 0x2285, uintptr(unsafe.Pointer(&h)))
-
-			runtime.KeepAlive(data)
-			runtime.KeepAlive(cdb)
-			runtime.KeepAlive(sense)
-
-			if errno != 0 {
-				return fmt.Errorf("SI RAM SG_IO: %w", errno)
+			h, err := siSGExchange(fd, out, cdb[:], data)
+			if err != nil {
+				return fmt.Errorf("SI RAM SG_IO: %w", err)
 			}
 
 			if err := checkSIRAMResult(h); err != nil {

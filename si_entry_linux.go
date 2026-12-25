@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Refuse to alter interface defaults on a bus with unrelated devices.
@@ -63,7 +66,7 @@ func enterSIPlatform(ctx context.Context, s *session) (err error) {
 	}
 
 	if !isolatedSIUSBTree(names, base) {
-		return errors.New("SI entry requires an isolated USB bus: disconnect unrelated devices or use a separate hub/controller")
+		return errors.New("SI entry requires a USB bus with only the controller and its upstream hubs: disconnect the other devices of this bus or use a port of another USB host controller (an extra hub does not help)")
 	}
 
 	root := filepath.Join("/sys/bus/usb/devices", "usb"+bus, "interface_authorized_default")
@@ -72,6 +75,11 @@ func enterSIPlatform(ctx context.Context, s *session) (err error) {
 	if err != nil || old != "1" {
 		return errors.New("unexpected USB interface authorization default")
 	}
+
+	// An interrupt would otherwise end the process at once and leave the
+	// whole bus without interface authorization until a restart.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, unix.SIGTERM)
+	defer stop()
 
 	if err := os.WriteFile(root, []byte("0\n"), 0); err != nil {
 		return fmt.Errorf("authorize exact SI loader requires root: %w", err)
@@ -109,6 +117,10 @@ func enterSIPlatform(ctx context.Context, s *session) (err error) {
 
 		select {
 		case <-wait.Done():
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
 			return errors.New("SI BR23 did not appear at the verified port")
 		case <-time.After(100 * time.Millisecond):
 		}
@@ -145,6 +157,10 @@ func enterSIPlatform(ctx context.Context, s *session) (err error) {
 
 		select {
 		case <-waitSG.Done():
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
 			return errors.New("BR23 SCSI node unavailable; stop without flash write")
 		case <-time.After(250 * time.Millisecond):
 		}

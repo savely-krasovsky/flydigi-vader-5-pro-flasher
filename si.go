@@ -217,7 +217,7 @@ func parseSI(b []byte) (*image, error) {
 // Reconstruct the verified factory 3605 sector payload offline. The official
 // updater replaces the final 16 bytes with its format/version/mode marker
 // and the CRC fields from the authenticated blimit metadata. This is not a
-// generic/custom image policy and is not connected to a write path.
+// generic/custom image policy: only the exact factory images are accepted.
 func siFactoryPayload(img *image) ([]byte, error) {
 	if img == nil || img.target != siChip || siVersion(img) == 0 || sha256.Sum256(img.data) != img.digest {
 		return nil, errors.New("only an exact verified SI factory payload may be reconstructed")

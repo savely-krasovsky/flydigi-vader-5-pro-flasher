@@ -6,9 +6,8 @@ import (
 	"fmt"
 )
 
-// runSIPlan is transport-independent and is only exercised by simulation.
-// The actual updater must provide checked transport results and a device
-// binding check on the same port/UID. It never retries an uncertain action.
+// runSIPlan is transport-independent. The caller provides checked transport
+// results and a binding check. It never retries an uncertain action.
 func runSIPlan(ctx context.Context, plan []siStep, check func() error, perform func(context.Context, siStep) (uint16, error)) error {
 	if check == nil || perform == nil || len(plan) == 0 {
 		return errors.New("missing SI plan guard or transport")

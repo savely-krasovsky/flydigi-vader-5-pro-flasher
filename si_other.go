@@ -15,7 +15,7 @@ func probeSIRAM(_ context.Context, _ string) error {
 	return errors.New("native SI RAM inspection is currently supported only on Linux")
 }
 
-func withSIOpenDevice(_ context.Context, _ string, _ func(siReadOnlyExchange, func(bool), func() error) error) error {
+func withSIOpenDevice(_ context.Context, _ string, _ func(siExchange, func(bool), func() error) error) error {
 	return errors.New("native SI access currently supports Linux and experimental Windows")
 }
 
@@ -23,7 +23,7 @@ func resetSIOpenLoader(_ context.Context, _ string) error {
 	return errors.New("native SI loader reset is currently supported only on Linux")
 }
 
-func withSIOpenDeviceLocked(ctx context.Context, location string, action func(siReadOnlyExchange, func(bool), func() error) error) error {
+func withSIOpenDeviceLocked(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
 	return withSIOpenDevice(ctx, location, action)
 }
 
