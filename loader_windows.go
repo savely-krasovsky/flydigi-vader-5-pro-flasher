@@ -4,14 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/telesma-app/hid"
-	"golang.org/x/sys/windows"
 )
-
-const loaderUSBID = "USB\\VID_0483&PID_5720"
 
 type hidWaiter struct{ location string }
 
@@ -26,38 +22,11 @@ func (w hidWaiter) wait(ctx context.Context) (loader, error) {
 	return pollLoader(ctx, 30*time.Second, w.find)
 }
 
-// loaderInstance returns the USB device ID of the loader at a port. Other
-// products share this VID and PID, so ignore them.
-func loaderInstance(location string) (string, error) {
-	var instance string
-
-	err := eachUSB(func(set windows.DevInfo, info *windows.DevInfoData, id string) error {
-		if !strings.HasPrefix(id, loaderUSBID+"\\") {
-			return nil
-		}
-
-		// The property may be missing while the device is being set up.
-		if found, err := locationPath(set, info); err == nil && found == location {
-			instance = id
-		}
-
-		return nil
-	})
-	if err == nil && instance == "" {
-		err = errLoaderAbsent
-	}
-
-	return instance, err
-}
-
 func (w hidWaiter) find() (loader, error) {
-	instance, err := loaderInstance(w.location)
-	if err != nil {
-		return nil, err
-	}
-
-	for h, err := range hid.Enumerate(hid.WithVendorID(loaderVendorID), hid.WithProductID(loaderProductID)) {
-		if h == nil || !strings.EqualFold(h.ParentDeviceID, instance) {
+	// Other products share this VID and PID, so take only the one at the port.
+	// Its location may be missing while the device is being set up.
+	for h, err := range hid.Enumerate(hid.WithVendorID(loaderVendorID), hid.WithProductID(loaderProductID), hid.WithUSBLocation(w.location)) {
+		if h == nil {
 			continue
 		}
 

@@ -11,28 +11,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const usbID = "USB\\VID_37D7&PID_2401"
-
-// A HID collection's immediate parent is the composite interface (MI_nn).
-// Resolve one more level to validate both collections against one USB port.
+// DEVPKEY_Device_Parent.
 var parentKey = windows.DEVPROPKEY{
 	FmtID: windows.DEVPROPGUID(windows.GUID{Data1: 0x4340a6c5, Data2: 0x93fa, Data3: 0x4706, Data4: [8]byte{0x97, 0x2c, 0x7b, 0x64, 0x80, 0x08, 0xa5, 0xa7}}),
 	PID:   8,
 }
 
-func findDevice() (usbDevice, []hid.DeviceInfo, error) {
-	d, parents, err := findUSB()
-	if err != nil {
-		return d, nil, err
-	}
-
-	infos, err := enumerate()
-	for i := range infos {
-		infos[i].ParentDeviceID = parents[strings.ToUpper(infos[i].ParentDeviceID)]
-	}
-
-	return d, infos, err
-}
+// The HID interfaces already carry the IDs of their USB device.
+func checkUSBIdentity(string) error { return nil }
 
 // eachUSB visits every present USB device with its ID in upper case.
 func eachUSB(visit func(windows.DevInfo, *windows.DevInfoData, string) error) error {
@@ -76,47 +62,6 @@ func locationPath(set windows.DevInfo, info *windows.DevInfoData) (string, error
 	}
 
 	return paths[0], nil
-}
-
-// findUSB also maps each composite interface to its USB device.
-func findUSB() (d usbDevice, parents map[string]string, err error) {
-	parents = make(map[string]string)
-
-	err = eachUSB(func(set windows.DevInfo, info *windows.DevInfoData, id string) error {
-		switch {
-		case strings.HasPrefix(id, usbID+"\\"):
-			if d.id != "" {
-				return errors.New("multiple F5 USB devices, connect only one cable or receiver")
-			}
-
-			d.id = id
-
-			var err error
-
-			d.location, err = locationPath(set, info)
-
-			return err
-		case strings.HasPrefix(id, usbID+"&MI_"):
-			v, err := windows.SetupDiGetDeviceProperty(set, info, &parentKey)
-			if err != nil {
-				return fmt.Errorf("USB interface parent: %w", err)
-			}
-
-			parent, _ := v.(string)
-			parents[id] = strings.ToUpper(parent)
-		}
-
-		return nil
-	})
-	if err != nil {
-		return d, nil, err
-	}
-
-	if d.id == "" {
-		return d, nil, errors.New("no 37D7:2401 USB device found")
-	}
-
-	return d, parents, nil
 }
 
 func openHID(path string, timeout time.Duration) (hidPort, error) {

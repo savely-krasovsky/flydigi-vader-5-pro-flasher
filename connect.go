@@ -21,14 +21,8 @@ const (
 	productID = 0x2401
 )
 
-// Each supported system provides findDevice, openHID, prepareLoader, lockDevice
-// and processes.
-
-// usbDevice is the physical USB device that owns the HID interfaces.
-// The location names the port and must stay the same after a restart.
-type usbDevice struct {
-	id, location string
-}
+// Each supported system provides checkUSBIdentity, openHID, prepareLoader,
+// lockDevice and processes.
 
 type hidPort interface {
 	port
@@ -44,7 +38,7 @@ func enumerate() ([]hid.DeviceInfo, error) {
 	var infos []hid.DeviceInfo
 
 	for h, err := range hid.Enumerate(hid.WithVendorID(vendorID), hid.WithProductID(productID)) {
-		// The library may report metadata errors for unrelated HID devices.
+		// An error without a device belongs to one that could not be identified.
 		if h == nil || !relevant(h) {
 			continue
 		}
@@ -59,46 +53,43 @@ func enumerate() ([]hid.DeviceInfo, error) {
 	return infos, nil
 }
 
-// singleDevice resolves the USB parent of every interface with parentOf and
-// requires all of them to belong to one device. The parent is also its location.
-func singleDevice(infos []hid.DeviceInfo, parentOf func(hid.DeviceInfo) (string, error)) (usbDevice, error) {
-	var d usbDevice
+// singleDevice requires all interfaces to belong to one USB device and returns
+// its location, which names the port and stays the same after a restart.
+func singleDevice(infos []hid.DeviceInfo) (string, error) {
+	var location string
 
-	for i := range infos {
-		parent, err := parentOf(infos[i])
-		if err != nil {
-			return d, fmt.Errorf("USB location: %w", err)
+	for _, h := range infos {
+		if h.USBLocation.Err != nil {
+			return "", fmt.Errorf("USB location: %w", h.USBLocation.Err)
 		}
 
-		if parent == "" {
-			return d, errors.New("missing USB location")
+		if h.USBLocation.Value == nil || *h.USBLocation.Value == "" {
+			return "", errors.New("missing USB location")
 		}
 
-		if d.id != "" && d.id != parent {
-			return d, errors.New("multiple F5 USB devices, connect only one cable or receiver")
+		if location != "" && location != *h.USBLocation.Value {
+			return "", errors.New("multiple F5 USB devices, connect only one cable or receiver")
 		}
 
-		d = usbDevice{id: parent, location: parent}
-		infos[i].ParentDeviceID = parent
+		location = *h.USBLocation.Value
 	}
 
-	if d.id == "" {
-		return d, errors.New("no F5 (37D7:2401) HID device found")
+	if location == "" {
+		return "", errors.New("no F5 (37D7:2401) HID device found")
 	}
 
-	return d, nil
+	return location, nil
 }
 
-// pair expects ParentDeviceID to hold the USB device ID of each interface.
-func pair(d usbDevice, infos []hid.DeviceInfo) (attachment, error) {
-	a := attachment{location: d.location}
+func pair(location string, infos []hid.DeviceInfo) (attachment, error) {
+	a := attachment{location: location}
 
 	for _, h := range infos {
 		if !relevant(&h) {
 			continue
 		}
 
-		if h.Path == "" || d.id == "" || h.ParentDeviceID != d.id {
+		if h.Path == "" || location == "" || h.USBLocation.Value == nil || *h.USBLocation.Value != location {
 			return a, errors.New("could not match HID interface to USB parent")
 		}
 
@@ -131,12 +122,21 @@ func pair(d usbDevice, infos []hid.DeviceInfo) (attachment, error) {
 }
 
 func discover() (attachment, error) {
-	d, infos, err := findDevice()
+	infos, err := enumerate()
 	if err != nil {
 		return attachment{}, err
 	}
 
-	return pair(d, infos)
+	location, err := singleDevice(infos)
+	if err != nil {
+		return attachment{}, err
+	}
+
+	if err := checkUSBIdentity(location); err != nil {
+		return attachment{}, err
+	}
+
+	return pair(location, infos)
 }
 
 func openDevice(a attachment) (*session, error) {

@@ -11,16 +11,24 @@ import (
 	"github.com/telesma-app/hid"
 )
 
-func TestPair(t *testing.T) {
-	d := usbDevice{id: "F5", location: "USB(1)"}
-	cfg := hid.DeviceInfo{UsagePage: 0xffa0, Usage: 1, ParentDeviceID: "F5", Path: "a"}
-	wired := hid.DeviceInfo{UsagePage: 0xffef, ParentDeviceID: "F5", Path: "b"}
-	receiver := hid.DeviceInfo{UsagePage: 0xffee, ParentDeviceID: "F5", Path: "c"}
-	other := wired
+func at(location, path string, usagePage, usage uint16) hid.DeviceInfo {
+	h := hid.DeviceInfo{UsagePage: usagePage, Usage: usage, Path: path}
+	if location != "" {
+		h.USBLocation.Value = &location
+	}
 
-	other.ParentDeviceID = "G2"
-	for _, bad := range [][]hid.DeviceInfo{{cfg}, {wired}, {cfg, cfg, receiver}, {cfg, wired, receiver}, {cfg, other}} {
-		if _, err := pair(d, bad); err == nil {
+	return h
+}
+
+func TestPair(t *testing.T) {
+	cfg := at("USB(1)", "a", 0xffa0, 1)
+	wired := at("USB(1)", "b", 0xffef, 0)
+	receiver := at("USB(1)", "c", 0xffee, 0)
+	other := at("USB(2)", "b", 0xffef, 0)
+	unknown := at("", "b", 0xffef, 0)
+
+	for _, bad := range [][]hid.DeviceInfo{{cfg}, {wired}, {cfg, cfg, receiver}, {cfg, wired, receiver}, {cfg, other}, {cfg, unknown}} {
+		if _, err := pair("USB(1)", bad); err == nil {
 			t.Fatal("accepted ambiguous or mixed USB interfaces")
 		}
 	}
@@ -29,32 +37,31 @@ func TestPair(t *testing.T) {
 		h    hid.DeviceInfo
 		kind target
 	}{{wired, rf}, {receiver, dongle}} {
-		a, err := pair(d, []hid.DeviceInfo{tc.h, cfg})
-		if err != nil || a.kind != tc.kind || a.otaPath != tc.h.Path || a.configPath != "a" {
+		a, err := pair("USB(1)", []hid.DeviceInfo{tc.h, cfg})
+		if err != nil || a.kind != tc.kind || a.otaPath != tc.h.Path || a.configPath != "a" || a.location != "USB(1)" {
 			t.Fatalf("pair: %+v, %v", a, err)
 		}
 	}
 }
 
 func TestSingleDevice(t *testing.T) {
-	parentOf := func(h hid.DeviceInfo) (string, error) {
-		if h.Path == "error" {
-			return "", errors.New("unplugged")
-		}
+	failed := at("", "a2", 0xffef, 0)
+	failed.USBLocation.Err = errors.New("unplugged")
 
-		return strings.TrimRight(h.Path, "0123456789"), nil
-	}
-	for _, bad := range [][]hid.DeviceInfo{nil, {{Path: ""}}, {{Path: "a1"}, {Path: "b1"}}, {{Path: "a1"}, {Path: "error"}}} {
-		if _, err := singleDevice(bad, parentOf); err == nil {
+	for _, bad := range [][]hid.DeviceInfo{
+		nil,
+		{at("", "a1", 0xffa0, 1)},
+		{at("a", "a1", 0xffa0, 1), at("b", "b1", 0xffef, 0)},
+		{at("a", "a1", 0xffa0, 1), failed},
+	} {
+		if _, err := singleDevice(bad); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
 
-	infos := []hid.DeviceInfo{{Path: "a1"}, {Path: "a2"}}
-
-	d, err := singleDevice(infos, parentOf)
-	if err != nil || d.id != "a" || d.location != "a" || infos[0].ParentDeviceID != "a" || infos[1].ParentDeviceID != "a" {
-		t.Fatalf("%+v, %+v, %v", d, infos, err)
+	location, err := singleDevice([]hid.DeviceInfo{at("a", "a1", 0xffa0, 1), at("a", "a2", 0xffef, 0)})
+	if err != nil || location != "a" {
+		t.Fatalf("%q, %v", location, err)
 	}
 }
 

@@ -7,30 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/telesma-app/hid"
 	"golang.org/x/sys/unix"
 )
 
 const permissionHint = "run with sudo or add the udev rule from the README"
 
-func findDevice() (usbDevice, []hid.DeviceInfo, error) {
-	infos, err := enumerate()
-	if err != nil {
-		return usbDevice{}, nil, err
-	}
-
-	d, err := singleDevice(infos, func(h hid.DeviceInfo) (string, error) {
-		parent, err := usbParent(filepath.Join("/sys/class/hidraw", filepath.Base(h.Path), "device"))
-		if err != nil {
-			return "", err
-		}
-
-		return parent, checkUSBIdentity(parent)
-	})
-
-	return d, infos, err
-}
-
+// checkUSBIdentity compares the USB device at the port with the HID interfaces.
 func checkUSBIdentity(path string) error {
 	vid, err := usbAttribute(path, "idVendor")
 	if err != nil {
@@ -50,28 +32,6 @@ func checkUSBIdentity(path string) error {
 	}
 
 	return nil
-}
-
-// usbParent returns the sysfs path of the USB device, which names the port.
-// The HID device sits below the interface, and the interface below the device.
-func usbParent(hidDevice string) (string, error) {
-	path, err := filepath.EvalSymlinks(hidDevice)
-	if err != nil {
-		return "", err
-	}
-
-	path = filepath.Dir(filepath.Dir(path))
-
-	uevent, err := os.ReadFile(filepath.Join(path, "uevent"))
-	if err != nil {
-		return "", err
-	}
-
-	if !strings.Contains("\n"+string(uevent), "\nDEVTYPE=usb_device\n") {
-		return "", errors.New("HID interface has no USB device parent")
-	}
-
-	return path, nil
 }
 
 func processes() ([]string, error) {
