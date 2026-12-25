@@ -19,12 +19,12 @@ func TestSINormalIdentity(t *testing.T) {
 	a := attachment{kind: rf, location: "usb port"}
 
 	id := identity{main: 0x7154, si: 0x3518, version: 0x1048, crc: 0x1234, uid: [13]byte{0x14, 0x20, 1}}
-	if err := validateSINormalIdentity(a, id); err != nil {
+	if err := validateSINormalIdentity(a, id, 0x3605); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, bad := range []identity{{main: 0x7228, si: 0x3518, version: 0x1048}, {main: 0x7154, si: 0x3517, version: 0x1048}, {main: 0x7154, si: 0x3518, version: 0x1024}} {
-		if validateSINormalIdentity(a, bad) == nil {
+		if validateSINormalIdentity(a, bad, 0x3605) == nil {
 			t.Fatal("unverified source accepted")
 		}
 	}
@@ -32,12 +32,12 @@ func TestSINormalIdentity(t *testing.T) {
 	post := id
 
 	post.si = 0x3605
-	if err := verifySIReturn(a, a, id, post); err != nil {
+	if err := verifySIReturn(a, a, id, post, 0x3605); err != nil {
 		t.Fatal(err)
 	}
 
 	post.uid[2]++
-	if verifySIReturn(a, a, id, post) == nil {
+	if verifySIReturn(a, a, id, post, 0x3605) == nil {
 		t.Fatal("different board accepted")
 	}
 
@@ -46,12 +46,58 @@ func TestSINormalIdentity(t *testing.T) {
 	b := a
 
 	b.location = "other port"
-	if verifySIReturn(a, b, id, post) == nil {
+	if verifySIReturn(a, b, id, post, 0x3605) == nil {
 		t.Fatal("different port accepted")
 	}
 
 	post.crc++
-	if verifySIReturn(a, a, id, post) == nil {
+	if verifySIReturn(a, a, id, post, 0x3605) == nil {
 		t.Fatal("unexpected RF image accepted")
+	}
+}
+
+func TestReverseReturn(t *testing.T) {
+	a := attachment{kind: rf, location: "original"}
+
+	old := identity{main: 0x7154, si: 0x3605, version: 0x1048, crc: 0x1234}
+	if err := validateSINormalIdentity(a, old, 0x3518); err != nil {
+		t.Fatal(err)
+	}
+
+	post := old
+
+	post.si = 0x3518
+	if err := verifySIReturn(a, a, old, post, 0x3518); err != nil {
+		t.Fatal(err)
+	}
+
+	if verifySIReturn(a, a, old, old, 0x3518) == nil {
+		t.Fatal("unchanged source accepted")
+	}
+
+	old.main = 0x7228
+	if validateSINormalIdentity(a, old, 0x3518) == nil {
+		t.Fatal("reverse on new Main accepted")
+	}
+}
+
+func TestSISameVersionSourceIdentity(t *testing.T) {
+	a := attachment{kind: rf, location: "mock"}
+
+	id := identity{main: 0x7154, si: 0x3605, version: 0x1048}
+	if validateSINormalTransition(a, id, 0x3605, true) != nil || validateSINormalTransition(a, id, 0x3605, false) == nil {
+		t.Fatal("same version must be explicit")
+	}
+
+	id.si = 0x3518
+	if validateSINormalTransition(a, id, 0x3605, true) == nil || validateSINormalTransition(a, id, 0x3605, false) != nil {
+		t.Fatal("ordinary upgrade must remain separate")
+	}
+
+	id.si = 0x3605
+
+	id.main = 0x7228
+	if validateSINormalTransition(a, id, 0x3605, true) == nil {
+		t.Fatal("unvalidated modern Main accepted")
 	}
 }

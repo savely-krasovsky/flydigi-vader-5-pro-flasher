@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"time"
 )
@@ -18,23 +19,32 @@ func siSwitchFrame() []byte {
 	return b
 }
 
-func validateSINormalIdentity(a attachment, id identity) error {
-	if a.kind != rf || id.main != 0x7154 || id.si != 0x3518 || id.version != 0x1048 {
-		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, SI 3.5.1.8 and RF 1.0.4.8; got %s/%s/%s", version(id.main), version(id.si), version(id.version))
+func validateSINormalIdentity(a attachment, id identity, target uint16) error {
+	return validateSINormalTransition(a, id, target, false)
+}
+
+func validateSINormalTransition(a attachment, id identity, target uint16, sameStockRestore bool) error {
+	source := siOppositeVersion(target)
+	if sameStockRestore && target == 0x3605 {
+		source = 0x3605
+	}
+
+	if a.kind != rf || id.main != 0x7154 || id.si != source || source == 0 || id.version != 0x1048 || (sameStockRestore && target != 0x3605) {
+		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, SI %s and RF 1.0.4.8; got %s/%s/%s", version(source), version(id.main), version(id.si), version(id.version))
 	}
 
 	return nil
 }
 
-func verifySIReturn(before, after attachment, old, id identity) error {
-	if before.location != after.location || after.kind != rf || id.uid != old.uid || id.main != old.main || id.version != old.version || id.crc != old.crc || id.si != 0x3605 {
+func verifySIReturn(before, after attachment, old, id identity, target uint16) error {
+	if before.location != after.location || after.kind != rf || id.uid != old.uid || id.main != old.main || id.version != old.version || id.crc != old.crc || id.si != target || siOppositeVersion(target) == 0 || old.si != siOppositeVersion(target) {
 		return errors.New("returned controller port, board identity, Main/RF or SI version did not match update plan")
 	}
 
 	return nil
 }
 
-func waitSINormal(ctx context.Context, before attachment, old identity) error {
+func waitSINormal(ctx context.Context, before attachment, old identity, target uint16) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
@@ -53,7 +63,7 @@ func waitSINormal(ctx context.Context, before attachment, old identity) error {
 						return errors.New("different board returned; stop")
 					}
 
-					if err = verifySIReturn(before, a, old, id); err == nil {
+					if err = verifySIReturn(before, a, old, id, target); err == nil {
 						fmt.Printf("Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", version(id.main), version(id.si), version(id.version))
 						return nil
 					}
@@ -77,19 +87,60 @@ func waitSINormal(ctx context.Context, before attachment, old identity) error {
 
 // Full native workflow holds one exclusive lock across normal identification,
 // mode switch, guarded flash, reset and post-restart identity verification.
-func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backupPath string) error {
+func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backupPath string, compatibleLightingSource bool) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		return errors.New("native SI updates currently require Linux or experimental Windows")
 	}
 
-	if loaderPath == "" || sourcePath == "" || targetPath == "" || backupPath == "" {
-		return errors.New("SI requires --loader, --source and --backup")
+	if err := preflightSINormalEntry(); err != nil {
+		return err
 	}
 
-	job, err := prepareSIJob(loaderPath, sourcePath, targetPath, backupPath)
+	if loaderPath == "" || targetPath == "" || backupPath == "" {
+		return errors.New("SI requires --loader and --backup")
+	}
+
+	b, err := os.ReadFile(loaderPath)
 	if err != nil {
 		return err
 	}
+
+	if err := verifyOpenLoader(b); err != nil {
+		return err
+	}
+
+	target, err := readImage(targetPath)
+	if err != nil {
+		return err
+	}
+
+	versionTarget := siVersion(target)
+	if target.target != siChip || siOppositeVersion(versionTarget) == 0 {
+		return errors.New("only verified stock SI 3518 / 3605 supported")
+	}
+
+	sameStockRestore := compatibleLightingSource && versionTarget == 0x3605
+
+	versionSource := siOppositeVersion(versionTarget)
+	if sameStockRestore {
+		versionSource = 0x3605
+	}
+
+	reference, err := siCompatibleSourceReference(sourcePath, versionSource, compatibleLightingSource)
+	if err != nil {
+		return err
+	}
+
+	targetPayload, err := siFactoryPayload(target)
+	if err != nil {
+		return err
+	}
+
+	d, err := prepareSIBackupDestination(backupPath)
+	if err != nil {
+		return err
+	}
+	defer d.close()
 
 	if err := ensureIdle(); err != nil {
 		return err
@@ -117,7 +168,7 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		return err
 	}
 
-	if err := validateSINormalIdentity(a, id); err != nil {
+	if err := validateSINormalTransition(a, id, versionTarget, sameStockRestore); err != nil {
 		return err
 	}
 
@@ -134,18 +185,8 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 
 	s.close()
 
-	if err := job.flash(ctx, a.location, withSIOpenDeviceLocked); err != nil {
-		if errors.Is(err, errSIWriteStarted) {
-			return err
-		}
-
-		// Nothing was erased or programmed, so the installed SI firmware is
-		// intact. Start it again instead of leaving the controller in BR23.
-		if e := resetSIOpenLoaderLocked(ctx, a.location); e != nil {
-			return fmt.Errorf("%w (no flash write was made; the controller may still be in BR23 mode, reconnect it: %v)", err, e)
-		}
-
-		return fmt.Errorf("%w (no flash write was made; the controller was asked to restart its SI firmware)", err)
+	if err := flashSIOpenPrepared(ctx, a.location, b, target, targetPayload, reference, d.save, confirm, withSIOpenDeviceLocked); err != nil {
+		return recoverSIRefusal(ctx, a, id, err, resetSIOpenLoaderLocked, waitSIBackupReturn)
 	}
 	// RUN_APP may disconnect USB before acknowledgement. Do not retry:
 	// only the same board with the verified target SI version proves success.
@@ -153,5 +194,47 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		fmt.Printf("SI reset response: %v\n", err)
 	}
 
-	return waitSINormal(ctx, a, id)
+	if sameStockRestore {
+		return waitSIBackupReturn(ctx, a, id)
+	}
+
+	return waitSINormal(ctx, a, id, versionTarget)
+}
+
+// A refusal remains a nonzero command exit, even if the original controller
+// was safely returned. Never retry a reset or treat a failed response alone
+// as proof of return. No recovery on untyped or post-write errors.
+func recoverSIRefusal(ctx context.Context, a attachment, id identity, failure error, reset func(context.Context, string) error, wait func(context.Context, attachment, identity) error) error {
+	var refusal *siPreWriteRefusal
+	if !errors.As(failure, &refusal) {
+		return failure
+	}
+
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%v; no flash erase/program; automatic reset cancelled: %w", failure, err)
+	}
+
+	if errors.Is(failure, errSIAlreadyFactory) {
+		fmt.Println("SI already exact factory stock; requesting one guarded restart without erase/program.")
+	} else {
+		fmt.Println("SI update refused before erase/program. Requesting one guarded restart; no flash write.")
+	}
+
+	if err := reset(ctx, a.location); err != nil {
+		fmt.Printf("SI refusal reset response: %v; checking unchanged controller without retry.\n", err)
+	}
+
+	if err := wait(ctx, a, id); err != nil {
+		fmt.Printf("SI_PREWRITE_RETURN_UNVERIFIED backup_saved=%t\n", refusal.backupSaved)
+		return fmt.Errorf("%v; no flash erase/program; normal return could not be verified; do not retry automatically: %w", failure, err)
+	}
+
+	if errors.Is(failure, errSIAlreadyFactory) {
+		fmt.Println("SI_NOOP_RETURN_VERIFIED backup_saved=true")
+		return nil
+	}
+
+	fmt.Printf("SI_PREWRITE_RETURN_VERIFIED backup_saved=%t\n", refusal.backupSaved)
+
+	return fmt.Errorf("%w; original controller returned unchanged (same port, board, Main/SI/RF versions and CRC); no flash erase/program", failure)
 }

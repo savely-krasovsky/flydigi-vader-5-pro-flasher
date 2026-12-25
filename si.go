@@ -271,7 +271,7 @@ func checkSITransition(id identity, img *image) error {
 		return errors.New("unverified SI image")
 	}
 
-	if want != 0x3605 || id.main != 0x7154 || id.si != 0x3518 || id.version != 0x1048 {
+	if siOppositeVersion(want) == 0 || id.main != 0x7154 || id.si != siOppositeVersion(want) || id.version != 0x1048 {
 		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", version(id.main), version(id.si), version(want), version(id.version))
 	}
 

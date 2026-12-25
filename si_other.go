@@ -34,3 +34,7 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 func enterSIPlatform(_ context.Context, _ *session) error {
 	return errors.New("native SI mode entry not supported on this OS")
 }
+
+func enterSIPlatformWith(_ context.Context, _ *session, _ func(context.Context, *session) error) error {
+	return errors.New("native SI mode entry not supported on this OS")
+}

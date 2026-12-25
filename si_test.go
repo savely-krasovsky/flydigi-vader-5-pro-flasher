@@ -197,7 +197,9 @@ func TestSITransition(t *testing.T) {
 		{0x7228, 0x3517, 0x3605, false},
 		{0x7154, 0, 0x3605, false},
 		{0x7154, 0x3606, 0x3605, false},
-		{0x7154, 0x3605, 0x3518, false},
+		{0x7154, 0x3605, 0x3518, true},
+		{0x7228, 0x3605, 0x3518, false},
+		{0x7154, 0x3518, 0x3518, false},
 	} {
 		err := checkSITransition(identity{main: tc.main, si: tc.old, version: 0x1048}, siFixtureImage(t, tc.next))
 		if (err == nil) != tc.ok {
@@ -238,5 +240,52 @@ func TestSIDryRunAndGenericWriteRefused(t *testing.T) {
 	u.discover = func() (attachment, error) { return attachment{kind: dongle}, nil }
 	if err := u.run(t.Context(), img, false); err == nil {
 		t.Fatal("receiver accepted for SI")
+	}
+}
+
+func TestSICompatibleDryRun(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		main, rfVersion, old, next uint16
+		opt, ok                    bool
+	}{
+		{"same explicit", 0x7154, 0x1048, 0x3605, 0x3605, true, true},
+		{"same implicit", 0x7154, 0x1048, 0x3605, 0x3605, false, false},
+		{"downgrade explicit", 0x7154, 0x1048, 0x3605, 0x3518, true, true},
+		{"upgrade normal", 0x7154, 0x1048, 0x3518, 0x3605, false, true},
+		{"upgrade incompatible flag", 0x7154, 0x1048, 0x3518, 0x3605, true, false},
+		{"modern main unvalidated", 0x7228, 0x1048, 0x3605, 0x3605, true, false},
+		{"old RF refused", 0x7154, 0x1024, 0x3605, 0x3605, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mode := byte(1)
+			if tc.main == 0x7228 {
+				mode = 0
+			}
+
+			s, cfg, ota := probeFixture(rf, tc.main, tc.rfVersion, mode)
+			h := cfg.replies[1]
+			h[20], h[21] = byte(tc.old>>8), byte(tc.old)
+			h[32] = sum(h[3:32])
+			s.close = func() {}
+
+			var log bytes.Buffer
+
+			u := updater{discover: func() (attachment, error) { return s.attachment, nil }, open: func(attachment) (*session, error) { return s, nil }, out: &log, siCompatibleLightingSource: tc.opt, prepareLoader: func(attachment) (loaderWaiter, error) { t.Fatal("dry-run tried loader"); return nil, nil }, confirm: func(*image) error { t.Fatal("dry-run tried confirmation"); return nil }}
+
+			e := u.run(t.Context(), siFixtureImage(t, tc.next), false)
+			if (e == nil) != tc.ok || len(cfg.writes) != 2 || len(ota.writes) != 1 {
+				t.Fatalf("err=%v config=%d ota=%d log=%s", e, len(cfg.writes), len(ota.writes), log.String())
+			}
+
+			if tc.opt && tc.ok && !strings.Contains(log.String(), "physical payload compatibility NOT checked in dry-run") {
+				t.Fatal("missing limitation")
+			}
+		})
+	}
+
+	img := siFixtureImage(t, 0x3605)
+	if e := runConnected(t.Context(), options{cmd: "flash", dry: true, compatibleLightingSource: true}, img); e == nil || !strings.Contains(e.Error(), "reference") {
+		t.Fatal("missing exact source reference not refused before discovery", e)
 	}
 }

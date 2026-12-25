@@ -29,8 +29,8 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		if !bytes.Equal(r[:2], []byte{0xfc, 0x0a}) || r[2] != 3 || le.Uint32(r[4:8]) != 0xcd7113 {
-			return errors.New("not the verified running BR23 RAM loader; no reset sent")
+		if err := validateSIOpenNORIdentity(r); err != nil {
+			return fmt.Errorf("%w; not the verified running BR23 RAM loader; no reset sent", err)
 		}
 
 		if err := xfer(ctx, false, siOpenCDB(0xfc14, 0, 0, nil), r); err != nil {

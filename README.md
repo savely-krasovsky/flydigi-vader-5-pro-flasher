@@ -72,7 +72,7 @@ flydigi-vader-5-pro-flasher verify [main|rf|dongle|si] IMAGE
 flydigi-vader-5-pro-flasher flash [--dry-run] main IMAGE.bin
 flydigi-vader-5-pro-flasher flash [--dry-run] rf IMAGE.bin
 flydigi-vader-5-pro-flasher flash [--dry-run] dongle IMAGE.bin
-flydigi-vader-5-pro-flasher flash --loader LOADER --source OLD.ufw --backup BACKUP.bin si NEW.ufw
+flydigi-vader-5-pro-flasher flash --loader LOADER --backup BACKUP.bin si NEW.ufw
 flydigi-vader-5-pro-flasher dump [--start ADDR] [--size BYTES] FILE.bin
 flydigi-vader-5-pro-flasher --version
 ```
@@ -89,29 +89,33 @@ Connect exactly one USB device:
 
 ### Experimental SI support
 
-The Linux implementation has successfully programmed a wired F5 from
-SI 3.5.1.8 to 3.6.0.5 with Main 7.1.5.4 and RF 1.0.4.8. The physical
-write, two full readbacks, unchanged protected tail and reported version
-after restart were verified. The integrated entry/exit CLI is new; Windows
-uses native OS SCSI pass-through with the same checks, but has **not been
-tested on Windows hardware**. macOS does not support SI.
+With Main 7.1.5.4 and RF 1.0.4.8, the native path accepts exact factory
+SI 3.5.1.8 and 3.6.0.5 updates in both directions. The implementation in
+Vader5 Control 2.2.2 (`3fc721e`) was exercised on Linux and Windows; the
+first-batch owner independently verified a full read and 3.5.1.8 → 3.6.0.5
+update on Linux. Both observed SPI NOR identities (`0xCD7013`, `0xCD7113`)
+are accepted, with the same flash type, geometry and loader checks.
+Not every controller revision and transition has been tested. The rebase
+on the upstream review changes has been checked offline, not reflashed.
+macOS does not support SI.
 
-Use the exact original 3.5.1.8 and 3.6.0.5 UFW images and the pinned
-`br23loader.bin` from the [public jl-uboot-tool repository](https://github.com/kagaimiq/jl-uboot-tool/tree/main/data/loaderblobs/usb).
-The Go program neither loads nor executes a vendor DLL. The RAM loader is
-provided externally as a binary, not bundled; its source and redistribution
-rights are not asserted here. No firmware, recovery dump, vendor keys or
-proprietary DLLs are included. The only supported SI transition is the
-exact verified factory combination; arbitrary SI builds and downgrades
-are refused.
+Use the exact original target UFW and the pinned `br23loader.bin` from the
+[public jl-uboot-tool repository](https://github.com/kagaimiq/jl-uboot-tool/tree/main/data/loaderblobs/usb).
+The RAM loader is supplied separately; the Go program neither loads nor
+executes a vendor DLL. No firmware, recovery dump, vendor keys or DLLs
+are included. `--source OLD.ufw` optionally validates the factory source
+container; the device readback must still match its pinned physical digest.
+Arbitrary SI builds and other versions are refused. A narrow, explicit
+[lighting-only source compatibility check](SI-COMPATIBILITY.md) can restore
+exact stock without accepting altered executable code.
 
 ```sh
 flydigi-vader-5-pro-flasher verify si si_chip_V3605.ufw
 flydigi-vader-5-pro-flasher flash --dry-run si si_chip_V3605.ufw
-flydigi-vader-5-pro-flasher flash --loader br23loader.bin --source si_chip_V3518.ufw --backup si-before.bin si si_chip_V3605.ufw
+flydigi-vader-5-pro-flasher flash --loader br23loader.bin --backup si-before.bin si si_chip_V3605.ufw
 ```
 
-SI requires administrator/root access to the exact storage interface.
+SI requires administrator/root access to the exact storage interface. On Windows, both SI backup and physical SI flashing require an elevated process token **before** switching to BR23. If the token is not elevated, the command refuses without entering update mode. Start the trusted app/terminal via Run as administrator and approve UAC explicitly. Ordinary inspect and dry-run do not require elevation for this check.
 On Linux, use a USB bus with only the controller and its upstream hubs.
 The program temporarily suppresses automatic binding of the intermediate
 Nintendo HID interface on that isolated bus, explicitly authorizes the
@@ -122,15 +126,52 @@ port, verifies the BR23 USB parent and disk interface, then uses
 [IOCTL_SCSI_PASS_THROUGH_DIRECT](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddscsi/ni-ntddscsi-ioctl_scsi_pass_through_direct).
 It never selects a disk by a guessed number or drive letter.
 
-Before writing, it checks both UFW containers and pinned loader hash,
-verifies the RAM upload, reads the source flash twice, checks the exact
-source payload and saves and verifies a new full 512 KiB backup. The
-ordinary interactive confirmation is required. Each erase and page write
-is independently read back, and the final full flash is read twice to
-verify the complete target payload plus the unchanged 290816-byte region
-outside it. Finally the integrated CLI verifies the original Main/RF
-identity, UID and new SI version after restart. A failed operation is not
-retried automatically. Do not disconnect in an uncertain write state.
+Before writing, the tool checks the target UFW and pinned loader hash,
+verifies the RAM upload, reads all 512 KiB twice with distinct buffer
+prefills, checks the exact 233472-byte source payload (including its factory
+marker), and publishes a new, read-back-verified private backup. After
+interactive confirmation, the complete source is compared again to that
+backup before the first erase. Each erase and page write is independently
+read back; the final exact comparison includes the complete target payload
+and untouched 290816-byte tail. Only a verified read-only transient Windows
+storage error may restart a read; writes are never retried automatically.
+The original port, UID, Main/RF versions and new SI version are checked
+on return. If entry fails on Linux, try a different USB port/controller;
+USB 2.0 or a hub is not universally required. Do not disconnect in an
+uncertain write state.
+
+When a pre-write refusal can be proven, a guarded restart verifies the
+original controller returned unchanged. `verify-si-written --backup-sha256
+SHA USB_PORT TARGET_UFW PRIOR_BACKUP` checks an already-running public
+loader after an interrupted postflight. It compares all bytes to the exact
+target plus the saved prior tail without loading RAM, erasing, programming,
+or restarting the controller.
+
+### Read-only full SI backup before a transition
+
+`backup-si LOADER OUTPUT` identifies one wired F5, enters its verified BR23
+RAM-loader path, reads all 512 KiB twice using distinct buffer prefills,
+atomically saves a new private backup file and verifies that the **unchanged**
+controller returns at the same port after guarded RUN_APP. This is separate
+from `flash`; no erase/program command is enabled. Use a private local
+directory supporting exclusive hard-link publication (NTFS on Windows); an
+existing output will never be overwritten. Linux still requires an isolated
+USB bus and root, Windows administrator access to the exact storage device.
+
+The legacy entry requires Main 7.1.5.4, RF 1.0.4.8 and reported SI 3.5.1.8 or
+3.6.0.5. `backup-si --current-main LOADER OUTPUT` additionally allows the
+specific GPA6 Main 7.2.2.8 / SI 3.6.0.5 / RF 1.0.4.8 entry frame independently
+validated on the custom preview under Linux; the reported Main version alone
+cannot prove that the installed binary is that custom build. Factory Main
+entry and physical Windows backup remain unvalidated until tested. Use that
+opt-in only for the known tested combination. An unknown/non-factory SI
+payload can be backed up; the SHA-256 is reported without making that payload
+eligible for native SI writes. All write restrictions remain unchanged.
+
+If backup fails after mode entry, it does not blindly reset or retry. If the
+double read and saved backup completed but the reset response disconnected,
+only a verified unchanged normal return proves success. Keep power stable,
+inspect the original port and loader before any separately initiated recovery.
 
 For developers, `inspect-si-loader`, `probe-si-ram`, `dump-si-open`,
 and `reset-si-open-loader` expose the corresponding
@@ -153,7 +194,7 @@ Flydigi changed the USB protocol between the two sets. The updater speaks both.
 To move from 7.1.x to 7.2.2.8, update in this order:
 
 1. SI, the companion chip of the controller. `inspect` shows its version. This
-   tool provides experimental native SI support for the verified transition
+   tool provides experimental native SI support for the exact factory transitions
    described above; for other versions use the official software. An SI older
    than 3.6.0.5 gives a warning for Main upgrades.
 2. `rf`, to 1.0.4.8 or later. An older RF stops a Main update.

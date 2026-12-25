@@ -51,6 +51,24 @@ func verifyOpenLoader(blob []byte) error {
 	return nil
 }
 
+// Only the two exact NOR identities observed with the pinned BR23 loader and
+// validated factory SI layouts are accepted.  First-batch controller reports
+// raw 13 70 cd 00; the originally supported batch reports 13 71 cd 00.
+// This does not relax the loader checksum, physical flash size, source digest,
+// target image, readback or transport guards.
+func validateSIOpenNORIdentity(reply []byte) error {
+	if len(reply) != 16 {
+		return fmt.Errorf("unexpected target NOR identity response length %d (want 16)", len(reply))
+	}
+
+	id := le.Uint32(reply[4:8])
+	if !bytes.Equal(reply[:2], []byte{0xfc, 0x0a}) || reply[2] != 3 || (id != 0xcd7113 && id != 0xcd7013) {
+		return fmt.Errorf("unexpected target flash type or ID: opcode %x, type %d, ID %#08x (raw %x)", reply[:2], reply[2], id, reply[4:8])
+	}
+
+	return nil
+}
+
 // Upload only a pinned, publicly distributed RAM loader, verify each packet,
 // and check the NOR identity. It issues no erase, program or key writes itself.
 func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) error {
@@ -89,25 +107,160 @@ func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) er
 		return errors.New("unexpected RAM loader jump response")
 	}
 
-	if err := xfer(ctx, false, siOpenCDB(0xfc0a, 0, 0, nil), reply); err != nil {
+	if err := verifySIRunningLoader(ctx, xfer); err != nil {
 		return err
-	}
-
-	if !bytes.Equal(reply[:2], []byte{0xfc, 0x0a}) || reply[2] != 3 || le.Uint32(reply[4:8]) != 0xcd7113 {
-		return errors.New("unexpected target flash type or ID; read refused")
-	}
-
-	if err := xfer(ctx, false, siOpenCDB(0xfc14, 0, 0, nil), reply); err != nil {
-		return err
-	}
-
-	if !bytes.Equal(reply[:2], []byte{0xfc, 0x14}) || binary.BigEndian.Uint32(reply[2:6]) < 256 {
-		return errors.New("unexpected target USB buffer size")
 	}
 
 	fmt.Println("Verified public BR23 RAM loader readback, NOR identity and buffer.")
 
 	return nil
+}
+
+type siRunningLoaderIdentity struct{ norID, bufferSize uint32 }
+
+func querySIRunningLoader(ctx context.Context, xfer siExchange) (siRunningLoaderIdentity, error) {
+	var id siRunningLoaderIdentity
+
+	reply := make([]byte, 16)
+	if err := xfer(ctx, false, siOpenCDB(0xfc0a, 0, 0, nil), reply); err != nil {
+		return id, err
+	}
+
+	if err := validateSIOpenNORIdentity(reply); err != nil {
+		return id, fmt.Errorf("%w; read refused", err)
+	}
+
+	id.norID = le.Uint32(reply[4:8])
+	clear(reply)
+
+	if err := xfer(ctx, false, siOpenCDB(0xfc14, 0, 0, nil), reply); err != nil {
+		return id, err
+	}
+
+	if !bytes.Equal(reply[:2], []byte{0xfc, 0x14}) || binary.BigEndian.Uint32(reply[2:6]) < 256 {
+		return id, errors.New("unexpected target USB buffer size")
+	}
+
+	id.bufferSize = binary.BigEndian.Uint32(reply[2:6])
+
+	return id, nil
+}
+func verifySIRunningLoader(ctx context.Context, xfer siExchange) error {
+	_, err := querySIRunningLoader(ctx, xfer)
+	return err
+}
+func readSIOpenPrewriteCanary(ctx context.Context, xfer siExchange, check func() error) ([]byte, error) {
+	var identity siRunningLoaderIdentity
+	return readSIOpenPrewriteBound(ctx, xfer, check, &identity, siRetryablePrewriteRead)
+}
+
+// Track the exact same queried NOR identity and buffer across the original
+// and post-confirmation reads as well as a single safe retry. An empty value
+// is populated only on the first successful identity query. No mutation may
+// occur in this function; the production caller invokes it before enabling.
+func verifySILoaderBinding(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if err := check(); err != nil {
+		return err
+	}
+
+	now, err := querySIRunningLoader(ctx, xfer)
+	if err != nil {
+		return err
+	}
+
+	if *identity == (siRunningLoaderIdentity{}) {
+		*identity = now
+	} else if now != *identity {
+		return errors.New("running loader NOR identity or buffer changed")
+	}
+
+	return check()
+}
+func readSIOpenPrewriteBound(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity, retryable func(error) bool) ([]byte, error) {
+	verify := func() error { return verifySILoaderBinding(ctx, xfer, check, identity) }
+	if err := verify(); err != nil {
+		return nil, err
+	}
+
+	data, err := siReadOnlyRetry(ctx, func() ([]byte, error) { return readSIOpenFlashCanary(ctx, xfer) }, retryable, verify)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = verify(); err != nil {
+		return nil, err
+	}
+
+	return data, nil
+}
+
+// The original source already has two independent matching full reads and
+// an atomic read-back-verified backup. Before erase/program we need one
+// fresh complete comparison to THAT exact source. Fill each incoming byte
+// with its own expected byte XOR a nonzero mask; an untouched/partial byte
+// cannot equal the expected byte. No extra full pass is needed to detect
+// stale prefill, since unlike the initial discovery we know every expected
+// byte. On a transient error start again from address zero with a different
+// nonzero mask. A single mismatched byte is an immediate refusal, no retry.
+func confirmSIOpenBackupStillExact(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity, before []byte, retryable func(error) bool) error {
+	return compareSIOpenExact(ctx, xfer, check, identity, before, retryable, "post-confirmation SI read", "SI physical bytes differ from verified backup after confirmation", "SI pre-erase exact source check")
+}
+
+func compareSIOpenExact(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity, before []byte, retryable func(error) bool, stage, mismatch, progress string) error {
+	if len(before) != siPhysicalFlashSize || *identity == (siRunningLoaderIdentity{}) {
+		return errors.New("missing full verified SI source or original loader identity")
+	}
+
+	verify := func() error { return verifySILoaderBinding(ctx, xfer, check, identity) }
+	if err := verify(); err != nil {
+		return err
+	}
+
+	pass := 0
+
+	_, err := siReadOnlyRetry(ctx, func() ([]byte, error) {
+		mask := byte(0xa5)
+		if pass > 0 {
+			mask = 0x5a
+		}
+
+		pass++
+
+		page := make([]byte, 256)
+		for off := 0; off < len(before); off += len(page) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+
+			expected := before[off : off+len(page)]
+			for i, v := range expected {
+				page[i] = v ^ mask
+			}
+
+			if err := xfer(ctx, false, siOpenCDB(0xfd05, uint32(off), 256, nil), page); err != nil {
+				return nil, fmt.Errorf("%s at %#x: %w", stage, off, err)
+			}
+
+			if !bytes.Equal(page, expected) {
+				return nil, fmt.Errorf("%s at page %#x", mismatch, off)
+			}
+
+			if (off+len(page))%(64*1024) == 0 {
+				fmt.Printf("%s: %d / %d KiB.\n", progress, (off+len(page))/1024, len(before)/1024)
+			}
+		}
+
+		return nil, nil
+	}, retryable, verify)
+	if err != nil {
+		return err
+	}
+
+	return verify()
 }
 
 func readSIOpenFlash(ctx context.Context, xfer siExchange) ([]byte, error) {
@@ -137,6 +290,42 @@ func readSIOpenFlash(ctx context.Context, xfer siExchange) ([]byte, error) {
 	}
 
 	fmt.Printf("Two %d-byte SI reads match, SHA-256 %x.\n", len(first), sha256.Sum256(first))
+
+	return first, nil
+}
+
+// Unlike the flash path, standalone backup may legitimately see unknown
+// content. Opposite prefill canaries catch untouched or partial read buffers
+// even if a vendor residual quirk reports a successful full transfer.
+func readSIOpenFlashCanary(ctx context.Context, xfer siExchange) ([]byte, error) {
+	read := func(canary byte) ([]byte, error) {
+		data := bytes.Repeat([]byte{canary}, siPhysicalFlashSize)
+		for i := 0; i < len(data); i += 256 {
+			if err := xfer(ctx, false, siOpenCDB(0xfd05, uint32(i), 256, nil), data[i:i+256]); err != nil {
+				return nil, fmt.Errorf("backup read flash at %#x: %w", i, err)
+			}
+
+			if (i+256)%(64*1024) == 0 {
+				fmt.Printf("SI backup pass %d: %d / %d KiB read.\n", map[bool]int{true: 1, false: 2}[canary == 0xa5], (i+256)/1024, len(data)/1024)
+			}
+		}
+
+		return data, nil
+	}
+
+	first, err := read(0xa5)
+	if err != nil {
+		return nil, err
+	}
+
+	second, err := read(0x5a)
+	if err != nil {
+		return nil, err
+	}
+
+	if !bytes.Equal(first, second) {
+		return nil, errors.New("two full SI reads differ (including prefilled read buffers)")
+	}
 
 	return first, nil
 }

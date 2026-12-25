@@ -39,7 +39,11 @@ func isolatedSIUSBTree(entries []string, target string) bool {
 
 	return seen
 }
-func enterSIPlatform(ctx context.Context, s *session) (err error) {
+func enterSIPlatform(ctx context.Context, s *session) error {
+	return enterSIPlatformWith(ctx, s, requestSIEntry)
+}
+
+func enterSIPlatformWith(ctx context.Context, s *session, request func(context.Context, *session) error) (err error) {
 	loc, err := filepath.EvalSymlinks(s.location)
 	if err != nil {
 		return err
@@ -90,7 +94,7 @@ func enterSIPlatform(ctx context.Context, s *session) (err error) {
 		}
 	}()
 
-	if err := requestSIEntry(ctx, s); err != nil {
+	if err := request(ctx, s); err != nil {
 		return err
 	}
 
