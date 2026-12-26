@@ -189,3 +189,46 @@ func parseTelink(b []byte) (*image, error) {
 
 	return &image{kind, b, crc, sha256.Sum256(b), false}, nil
 }
+
+// crcMPEG2 is the CRC that the boot code expects: not reflected, no final XOR.
+func crcMPEG2(p []byte) uint32 {
+	crc := uint32(0xffffffff)
+	for _, b := range p {
+		crc ^= uint32(b) << 24
+		for range 8 {
+			if crc>>31 != 0 {
+				crc = crc<<1 ^ 0x04c11db7
+			} else {
+				crc <<= 1
+			}
+		}
+	}
+
+	return crc
+}
+
+func buildLoaderDescriptor() []byte {
+	b := []byte{0x06, 0xff, 0x00, 0x09, 1, 0xa1, 1}
+
+	for i, size := range []byte{8, 62, 12, 4, 4} {
+		id := byte(i + 1)
+		b = append(b, 0x85, id, 0x09, id, 0x15, 0, 0x26, 0xff, 0, 0x75, 8, 0x95, size, 0x85, id, 0x09, id, 0xb1, 0x82)
+	}
+
+	return append(b, 0xc0)
+}
+
+// USB descriptors of the loader. ST's 0483:5720 alone does not identify it.
+var (
+	loaderDevice = []byte{18, 1, 0, 2, 0, 0, 0, 64, 0x83, 0x04, 0x20, 0x57, 0, 2, 1, 2, 3, 1}
+	loaderConfig = []byte{
+		9, 2, 27, 0, 1, 1, 0, 0xc0, 0,
+		9, 4, 0, 0, 0, 3, 0, 0, 0,
+		9, 0x21, 0x10, 1, 0, 1, 0x22, 103, 0,
+	}
+	loaderDescriptor = buildLoaderDescriptor()
+)
+
+func version(n uint16) string {
+	return fmt.Sprintf("%x.%x.%x.%x", n>>12, (n>>8)&15, (n>>4)&15, n&15)
+}

@@ -17,7 +17,7 @@ func prepareLoader(a attachment) (loaderWaiter, error) {
 
 func (hidWaiter) Close() error { return nil }
 
-func (w hidWaiter) wait(ctx context.Context) (loader, error) {
+func (w hidWaiter) Wait(ctx context.Context) (loader, error) {
 	// The first connection includes the driver installation.
 	return pollLoader(ctx, 30*time.Second, w.find)
 }

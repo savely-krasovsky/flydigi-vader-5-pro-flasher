@@ -77,53 +77,6 @@ func TestFactoryImages(t *testing.T) {
 	}
 }
 
-type fakePort struct {
-	replies, writes [][]byte
-	short           bool
-}
-
-func (f *fakePort) Write(_ context.Context, b []byte) (int, error) {
-	f.writes = append(f.writes, bytes.Clone(b))
-	if f.short {
-		return len(b) - 1, nil
-	}
-
-	return len(b), nil
-}
-
-func (f *fakePort) Read(_ context.Context, b []byte) (int, error) {
-	if len(f.replies) == 0 {
-		return 0, context.DeadlineExceeded
-	}
-
-	r := f.replies[0]
-	f.replies = f.replies[1:]
-
-	return copy(b, r), nil
-}
-
-func result(code byte) []byte {
-	// Real firmware leaves unspecified bytes after the status.
-	b := bytes.Repeat([]byte{0xcc}, 64)
-	copy(b, []byte{5, 2, 3, 0, 6, 0xff, code})
-
-	return b
-}
-
-func echo(stream []report, endEcho bool) *fakePort {
-	f := new(fakePort)
-
-	for i := range stream {
-		if i < len(stream)-1 || endEcho {
-			f.replies = append(f.replies, stream[i][:])
-		}
-	}
-
-	f.replies = append(f.replies, result(0))
-
-	return f
-}
-
 func TestStopOnError(t *testing.T) {
 	stream := reports(make([]byte, 96))
 	start, data, last, end := stream[0][:], stream[1][:], stream[2][:], stream[3][:]

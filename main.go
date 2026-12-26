@@ -262,8 +262,12 @@ func execute(ctx context.Context, o options) error {
 		return probeSILoader(ctx, o.path)
 	}
 
-	if o.cmd == "inspect" || o.cmd == "dump" {
-		return runConnected(ctx, o, nil)
+	if o.cmd == "inspect" {
+		return runUpdate(ctx, nil, runOptions{})
+	}
+
+	if o.cmd == "dump" {
+		return runDump(ctx, dumpOptions{path: o.path, start: o.start, size: o.size})
 	}
 
 	img, err := readImage(o.path)
@@ -299,10 +303,15 @@ func execute(ctx context.Context, o options) error {
 	}
 
 	if img.target == siChip && !o.dry {
-		return updateSIOpen(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource)
+		return updateSIOpen(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource, confirm)
 	}
 
-	return runConnected(ctx, o, img)
+	return runUpdate(ctx, img, runOptions{
+		write:                      o.cmd == "flash" && !o.dry,
+		confirm:                    confirm,
+		siCompatibleLightingSource: o.compatibleLightingSource,
+		source:                     o.source,
+	})
 }
 
 func main() {

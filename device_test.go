@@ -7,66 +7,6 @@ import (
 	"testing"
 )
 
-func reply(cmd byte, data ...byte) []byte {
-	var p [32]byte
-	copy(p[:], []byte{0x5a, 0xa5, cmd, 1, 0})
-	copy(p[5:], data)
-	p[31] = sum(p[2:31])
-
-	return p[:]
-}
-
-func configRequest(cmd, size, component, check byte) []byte {
-	var p [33]byte
-	copy(p[:], []byte{0, 0x5a, 0xa5, cmd, size, component})
-	p[32] = check
-
-	return p[:]
-}
-
-// Factory Main 7.1.5.4 leaves the 0x1f request in the reply buffer; the
-// dispatcher only recomputes the trailing checksum.
-func legacyModeEcho(component byte) []byte {
-	var p [32]byte
-	copy(p[:], []byte{0x5a, 0xa5, 0x1f, 3, component})
-	p[31] = sum(p[2:31])
-
-	return p[:]
-}
-
-func probeSession(kind target) (*session, *fakePort, *fakePort) {
-	return probeFixture(kind, 0x7228, map[target]uint16{rf: 0x1048, dongle: 0x0485}[kind], map[target]byte{rf: 0, dongle: 1}[kind])
-}
-
-func probeFixture(kind target, main, version uint16, mode byte) (*session, *fakePort, *fakePort) {
-	h := reply(1, 130)
-	h[6] = mode
-
-	if kind == dongle {
-		h[12] = 0x40
-	}
-
-	copy(h[15:], []byte{byte(main >> 8), byte(main)})
-
-	at := 27
-	if kind == dongle {
-		at = 17
-	}
-
-	copy(h[at:], []byte{byte(version >> 8), byte(version)})
-	h[19], h[20] = 0x36, 0x05
-	h[31] = sum(h[2:31])
-	cfg := &fakePort{replies: [][]byte{
-		{0xef, 0, 0}, // ignore concurrent gamepad input
-		append([]byte{0}, h...),
-		reply(4, 0x14, 0x20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
-	}}
-	info := report{5, 1, 8, 0, 4, 3, 2, 1, 0xdc, 0xda, 0x98, 0x9f}
-	ota := &fakePort{replies: [][]byte{info[:]}}
-
-	return &session{attachment: attachment{kind: kind}, config: cfg, ota: ota}, cfg, ota
-}
-
 func TestProbeOnlyQueriesInformation(t *testing.T) {
 	for kind, want := range map[target]string{rf: "1.0.4.8", dongle: "0.4.8.5"} {
 		s, cfg, ota := probeSession(kind)
@@ -148,7 +88,7 @@ func TestProbeDongleChecksumStrict(t *testing.T) {
 	// substituted version bytes differs by their sum; any other difference fails.
 	s, cfg, _ := probeFixture(dongle, 0x7154, 0x0467, 2)
 	h := cfg.replies[1][1:]
-	h[31] = sum(h[2:31]) - (0x04 + 0x67) - 1
+	h[31] = checksum(h[2:31]) - (0x04 + 0x67) - 1
 	cfg.replies[1] = append([]byte{0}, h...)
 
 	if _, err := probe(t.Context(), s); err == nil {
@@ -177,7 +117,7 @@ func TestProbeRejectsWrongDevice(t *testing.T) {
 
 func TestTargetProtocol(t *testing.T) {
 	for _, kind := range []target{rf, dongle} {
-		img, err := parseImage(fixture(kind, 516))
+		img, err := parseImage(telinkImage(string(kind), 516))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,7 +155,7 @@ func TestTargetProtocol(t *testing.T) {
 }
 
 func TestNoStartOnRejectedMode(t *testing.T) {
-	img, err := parseImage(fixture(rf, 516))
+	img, err := parseImage(telinkImage(string(rf), 516))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,11 +181,11 @@ func TestRequestModeAckFormats(t *testing.T) {
 
 	wrongLength := legacyModeEcho(1)
 	wrongLength[3] = 4
-	wrongLength[31] = sum(wrongLength[2:31])
+	wrongLength[31] = checksum(wrongLength[2:31])
 
 	extraPayload := legacyModeEcho(1)
 	extraPayload[5] = 1
-	extraPayload[31] = sum(extraPayload[2:31])
+	extraPayload[31] = checksum(extraPayload[2:31])
 
 	for _, tc := range []struct {
 		name         string
@@ -286,7 +226,7 @@ func TestRequestModeAckFormats(t *testing.T) {
 }
 
 func TestLegacyRFEchoAck(t *testing.T) {
-	img, err := parseImage(fixture(rf, 516))
+	img, err := parseImage(telinkImage(string(rf), 516))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,4 +311,14 @@ func TestLegacyReceiverInfoChecksum(t *testing.T) {
 			}
 		}
 	}
+}
+
+func probeSession(kind target) (*session, *fakePort, *fakePort) {
+	return probeFixture(kind, 0x7228, map[target]uint16{rf: 0x1048, dongle: 0x0485}[kind], map[target]byte{rf: 0, dongle: 1}[kind])
+}
+
+func probeFixture(kind target, main, version uint16, mode byte) (*session, *fakePort, *fakePort) {
+	cfg, ota := probePorts(string(kind), main, version, mode)
+
+	return &session{attachment: attachment{kind: kind}, config: cfg, ota: ota}, cfg, ota
 }

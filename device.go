@@ -30,10 +30,6 @@ type session struct {
 // differs in the connection byte and in the reply to command 0x1f.
 func legacyMain(main uint16) bool { return main < 0x7200 }
 
-func version(n uint16) string {
-	return fmt.Sprintf("%x.%x.%x.%x", n>>12, (n>>8)&15, (n>>4)&15, n&15)
-}
-
 func bcd(a, b byte) (uint16, error) {
 	if a>>4 > 9 || a&15 > 9 || b>>4 > 9 || b&15 > 9 {
 		return 0, errors.New("invalid BCD firmware version")

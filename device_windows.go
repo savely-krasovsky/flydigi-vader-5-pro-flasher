@@ -64,7 +64,7 @@ func locationPath(set windows.DevInfo, info *windows.DevInfoData) (string, error
 	return paths[0], nil
 }
 
-func openHID(path string, timeout time.Duration) (hidPort, error) {
+func openHID(path string, timeout time.Duration) (*hid.Device, error) {
 	return hid.OpenPath(path, hid.WithReadTimeout(timeout))
 }
 

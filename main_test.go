@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +70,38 @@ func TestCommandLine(t *testing.T) {
 		if plans, err := parse(t, tc.args...); err != nil || !slices.Equal(plans, []options{tc.want}) {
 			t.Errorf("%q: %+v, %v", tc.args, plans, err)
 		}
+	}
+}
+
+func TestSICompatibleSourceCLI(t *testing.T) {
+	const p = "stock.ufw"
+
+	c := newCommand(func(_ context.Context, o options) error {
+		if !o.compatibleLightingSource {
+			t.Fatal("missing explicit opt-in")
+		}
+
+		return nil
+	})
+	if e := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "--source", p, "si", p}); e != nil {
+		t.Fatal(e)
+	}
+
+	c = newCommand(func(_ context.Context, o options) error { t.Fatal("SI flag accepted for Main"); return nil })
+	if e := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "main", p}); e == nil || !strings.Contains(e.Error(), "SI flags") {
+		t.Fatal(e)
+	}
+}
+
+func TestSIWrittenCLI(t *testing.T) {
+	c := newCommand(func(_ context.Context, o options) error {
+		if o.cmd != "verify-si-written" || o.path != "port" || o.source != "target" || o.output != "prior" || o.backupSHA != "hash" {
+			t.Fatal(o)
+		}
+
+		return nil
+	})
+	if e := c.Run(context.Background(), []string{"flasher", "verify-si-written", "--backup-sha256", "hash", "port", "target", "prior"}); e != nil {
+		t.Fatal(e)
 	}
 }

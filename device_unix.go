@@ -15,7 +15,7 @@ import (
 // A fixed path, so that sessions of different users exclude each other.
 const lockPath = "/tmp/flydigi-vader-5-pro-flasher.lock"
 
-func openHID(path string, _ time.Duration) (hidPort, error) {
+func openHID(path string, _ time.Duration) (*hid.Device, error) {
 	// Reads are bounded by their contexts here.
 	d, err := hid.OpenPath(path)
 	if errors.Is(err, os.ErrPermission) {

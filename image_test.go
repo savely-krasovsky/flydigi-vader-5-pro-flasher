@@ -1,32 +1,15 @@
 package main
 
 import (
-	"hash/crc32"
+	"bytes"
+	"fmt"
+	"os"
 	"testing"
 )
 
-// A synthetic test fixture, never a bootable image.
-func fixture(kind target, n int) []byte {
-	b := make([]byte, n)
-	copy(b[6:], "\x5d\x02KNLT")
-	le.PutUint32(b[12:], 0x00880010)
-	le.PutUint32(b[20:], 0x8278)
-	le.PutUint32(b[24:], uint32(n))
-	copy(b[40:], f5Device)
-	copy(b[70:], f5Config)
-	copy(b[120:], otaDescriptor(kind))
-	seal(b)
-
-	return b
-}
-
-func seal(b []byte) {
-	le.PutUint32(b[len(b)-4:], ^crc32.ChecksumIEEE(b[:len(b)-4]))
-}
-
 func TestImage(t *testing.T) {
 	for kind, limit := range map[target]int{rf: 0xa000, dongle: 0xf000} {
-		b := fixture(kind, limit-12)
+		b := telinkImage(string(kind), limit-12)
 
 		img, err := parseImage(b)
 		if err != nil || img.target != kind {
@@ -38,7 +21,7 @@ func TestImage(t *testing.T) {
 			t.Error("accepted invalid CRC")
 		}
 
-		if _, err := parseImage(fixture(kind, limit+4)); err == nil {
+		if _, err := parseImage(telinkImage(string(kind), limit+4)); err == nil {
 			t.Fatal("overlap with settings flash")
 		}
 	}
@@ -55,9 +38,9 @@ func TestImage(t *testing.T) {
 		"duplicate": func(b []byte) { copy(b[160:], otaDescriptor(rf)) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := fixture(rf, 516)
+			b := telinkImage(string(rf), 516)
 			mutate(b)
-			seal(b)
+			sealTelink(b)
 
 			if _, err := parseImage(b); err == nil {
 				t.Error("accepted malformed image with recalculated CRC")
@@ -69,5 +52,52 @@ func TestImage(t *testing.T) {
 		if _, err := parseImage(make([]byte, n)); err == nil {
 			t.Errorf("accepted %d zero bytes", n)
 		}
+	}
+}
+
+func TestMainImage(t *testing.T) {
+	img, err := parseImage(mainImage(mainLimit))
+	if err != nil || img.target != mainChip || img.target.connection() != rf {
+		t.Fatalf("%+v, %v", img, err)
+	}
+
+	for _, n := range []int{mainLimit + 2, 2001} {
+		if _, err := parseImage(mainImage(n)); err == nil {
+			t.Errorf("accepted %d bytes", n)
+		}
+	}
+
+	for name, mutate := range map[string]func([]byte){
+		"stack":      func(b []byte) { b[3] = 0x08 },
+		"alignment":  func(b []byte) { b[0]++ },
+		"thumb":      func(b []byte) { b[4]-- },
+		"low reset":  func(b []byte) { le.PutUint32(b[4:], 0x08000101) },
+		"high reset": func(b []byte) { le.PutUint32(b[4:], mainBase+2001) },
+		"model":      func(b []byte) { b[0x200] = 'k' },
+		"loader":     func(b []byte) { b[bytes.Index(b, loaderDevice)+8]++ },
+	} {
+		b := mainImage(2000)
+		mutate(b)
+
+		if _, err := parseImage(b); err == nil {
+			t.Errorf("accepted wrong %s", name)
+		}
+	}
+}
+
+func TestFactoryMainLegacy(t *testing.T) {
+	path := os.Getenv("VADER5_MAIN_7154")
+	if path == "" {
+		t.Skip("set VADER5_MAIN_7154 to the stock .bin")
+	}
+
+	img, err := readImage(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if img.target != mainChip || !img.legacy ||
+		fmt.Sprintf("%x", img.digest) != "3b81a4ad188da14afd97384dae24f5bbd1e1434468a850ec5555eaf1fa3c637d" {
+		t.Fatal("wrong legacy factory image")
 	}
 }

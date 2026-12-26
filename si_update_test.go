@@ -11,7 +11,7 @@ func TestSISwitchFrame(t *testing.T) {
 	want := make([]byte, 33)
 	copy(want, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2, 0x24})
 
-	if !bytes.Equal(b, want) || sum(b[3:6]) != b[6] {
+	if !bytes.Equal(b, want) || checksum(b[3:6]) != b[6] {
 		t.Fatalf("legacy SI SwitchUsb frame incorrect: %x", b)
 	}
 }
@@ -99,5 +99,32 @@ func TestSISameVersionSourceIdentity(t *testing.T) {
 	id.main = 0x7228
 	if validateSINormalTransition(a, id, 0x3605, true) == nil {
 		t.Fatal("unvalidated modern Main accepted")
+	}
+}
+
+func siFixtureImage(want uint16) *image {
+	return &image{target: siChip, digest: siDigest(want)}
+}
+
+func TestSITransition(t *testing.T) {
+	for _, tc := range []struct {
+		main, old, next uint16
+		ok              bool
+	}{
+		{0x7154, 0x3517, 0x3605, false},
+		{0x7154, 0x3518, 0x3605, true},
+		{0x7154, 0x3605, 0x3605, false},
+		{0x7228, 0x3605, 0x3605, false},
+		{0x7228, 0x3517, 0x3605, false},
+		{0x7154, 0, 0x3605, false},
+		{0x7154, 0x3606, 0x3605, false},
+		{0x7154, 0x3605, 0x3518, true},
+		{0x7228, 0x3605, 0x3518, false},
+		{0x7154, 0x3518, 0x3518, false},
+	} {
+		err := checkSITransition(identity{main: tc.main, si: tc.old, version: 0x1048}, siFixtureImage(tc.next))
+		if (err == nil) != tc.ok {
+			t.Errorf("%04x / %04x -> %04x: %v", tc.main, tc.old, tc.next, err)
+		}
 	}
 }

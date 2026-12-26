@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 	"unsafe"
 
@@ -35,22 +33,6 @@ type usbControl struct {
 type usbNode struct {
 	fd     int
 	devnum string
-}
-
-func usbAttribute(location, name string) (string, error) {
-	b, err := os.ReadFile(filepath.Join(location, name))
-	return strings.TrimSpace(string(b)), err
-}
-
-func usbNumbers(location string) (id, devnum string, err error) {
-	var v [3]string
-	for i, name := range []string{"idVendor", "idProduct", "devnum"} {
-		if v[i], err = usbAttribute(location, name); err != nil {
-			return "", "", err
-		}
-	}
-
-	return v[0] + ":" + v[1], v[2], nil
 }
 
 // openUSB opens the device with the given ID at a sysfs location.
@@ -210,7 +192,7 @@ func (w *usbWaiter) find() (loader, error) {
 	return n, nil
 }
 
-func (w *usbWaiter) wait(ctx context.Context) (loader, error) {
+func (w *usbWaiter) Wait(ctx context.Context) (loader, error) {
 	l, err := pollLoader(ctx, 10*time.Second, w.find)
 	if err == nil || !errors.Is(err, errLoaderAbsent) {
 		return l, err

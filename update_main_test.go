@@ -1,0 +1,298 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"testing/synctest"
+)
+
+type fakeWaiter struct {
+	l      *fakeLoader
+	err    error
+	ready  func() bool
+	closed bool
+}
+
+func (w *fakeWaiter) Wait(ctx context.Context) (loader, error) {
+	if !w.ready() {
+		return nil, errors.New("normal device still open")
+	}
+
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, errors.New("no deadline")
+	}
+
+	return w.l, w.err
+}
+
+func (w *fakeWaiter) Close() error {
+	w.closed = true
+	return nil
+}
+
+func TestUpdateMain(t *testing.T) {
+	const retry = "restart by itself"
+
+	for _, tc := range []struct {
+		name, failure string
+		mode          bool // update mode requested
+		activated     bool
+	}{
+		{"dry run", "", false, false},
+		{"no access", "prepare Main update", false, false},
+		{"receiver", "connected dongle", false, false},
+		{"cancel", "cancelled", false, false},
+		{"rejected", retry, true, false},
+		{"no loader", retry, true, false},
+		{"unplugged", retry, true, false},
+		{"bad flash", retry, true, false},
+		{"bad flag", "uncertain", true, true},
+		{"success", "", true, true},
+		{"same version", "", true, true},
+		{"reset error", "", true, true},
+		{"wrong board", "board identity", true, true},
+		{"radio changed", "could not verify", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				img, err := parseImage(mainImage(2000))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				kind := rf
+				if tc.name == "receiver" {
+					kind = dongle
+				}
+
+				s, c, p := currentSession(kind)
+				_, c2, p2 := currentSession(kind)
+				c.replies = append(c.replies, c2.replies...)
+				p.replies = append(p.replies, p2.replies...)
+
+				if tc.name == "rejected" {
+					c.replies = append(c.replies, reply(0x1f, 1))
+				} else {
+					c.replies = append(c.replies, reply(0x1f))
+				}
+
+				closed := false
+				s.close = func() { closed = true }
+
+				l := new(fakeLoader)
+				w := &fakeWaiter{l: l, ready: func() bool { return closed }}
+
+				switch tc.name {
+				case "no loader":
+					w.err = errors.New("absent")
+				case "unplugged":
+					l.failAt = 10
+				case "bad flash":
+					l.corrupt = 1990
+				case "bad flag":
+					l.badFlag = true
+				case "reset error":
+					l.resetErr = errors.New("disconnected")
+				}
+
+				var log bytes.Buffer
+
+				u := updater{
+					out:      &log,
+					discover: func() (attachment, error) { return s.attachment, nil },
+					open: func(attachment) (*session, error) {
+						if !closed {
+							return s, nil
+						}
+
+						next, cfg, ota := currentSession(kind)
+						next.close = func() {}
+
+						switch tc.name {
+						case "wrong board":
+							cfg.replies[2] = reply(4, 0x14, 0x20, 98)
+						case "radio changed":
+							ota.replies[0][8]++
+						case "success":
+							h := cfg.replies[1][1:]
+							h[16] = 0x29
+							h[31] = checksum(h[2:31])
+						}
+
+						return next, nil
+					},
+					prepareLoader: func(attachment) (loaderWaiter, error) {
+						if tc.name == "no access" {
+							return nil, errors.New("denied")
+						}
+
+						return w, nil
+					},
+					ensureIdle: func() error { return nil },
+					confirm: func(*image) error {
+						if tc.name == "cancel" {
+							return errors.New("cancelled")
+						}
+
+						return nil
+					},
+				}
+
+				err = u.run(t.Context(), img, tc.name != "dry run")
+				if (tc.failure == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.failure) {
+					t.Fatalf("error %v, log %s", err, log.String())
+				}
+
+				if tc.name == "receiver" {
+					if closed || len(c.writes)+len(p.writes)+len(l.writes) != 0 {
+						t.Fatal("receiver was accessed")
+					}
+
+					return
+				}
+
+				request := configRequest(0x1f, 3, 0, 0x22)
+				if bytes.Equal(c.writes[len(c.writes)-1], request) != tc.mode {
+					t.Fatalf("last command %x", c.writes[len(c.writes)-1])
+				}
+
+				if (l.meta != nil) != tc.activated || l.resets != 0 && !tc.activated || tc.name == "bad flag" && l.resets != 0 {
+					t.Fatalf("activation %x, %d resets", l.meta, l.resets)
+				}
+
+				if tc.failure == "" && tc.activated && (l.resets != 1 || !bytes.Equal(l.slot, img.data)) {
+					t.Fatal("incomplete update")
+				}
+
+				opened := len(l.writes) > 0
+				if !closed || opened && !l.closed || w.closed == (tc.name == "no access") {
+					t.Fatal("device left open")
+				}
+
+				if strings.Contains(log.String(), "did not change") != (tc.name == "same version" || tc.name == "reset error") {
+					t.Fatal(log.String())
+				}
+			})
+		})
+	}
+}
+
+func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		img, err := parseImage(mainImage(2000))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		s, c, p := sessionWith(rf, 0x7154, 0x1048, 1)
+		s.location = "USB(1)"
+		a := s.attachment
+		_, c2, p2 := sessionWith(rf, 0x7154, 0x1048, 1)
+		c.replies = append(c.replies, c2.replies...)
+		p.replies = append(p.replies, p2.replies...)
+		// Deliberately no 0x1F reply: 7.1.5.4 switches without an ACK.
+
+		closed := false
+		s.close = func() { closed = true }
+
+		l := new(fakeLoader)
+		w := &fakeWaiter{l: l, ready: func() bool { return closed }}
+
+		var log bytes.Buffer
+
+		u := updater{
+			out:      &log,
+			discover: func() (attachment, error) { return a, nil },
+			open: func(attachment) (*session, error) {
+				if !closed {
+					return s, nil
+				}
+
+				next, _, _ := sessionWith(rf, 0x7228, 0x1048, 0)
+				next.attachment = a
+				next.close = func() {}
+
+				return next, nil
+			},
+			prepareLoader: func(attachment) (loaderWaiter, error) { return w, nil },
+			ensureIdle:    func() error { return nil },
+			confirm:       func(*image) error { return nil },
+		}
+
+		if err := u.run(t.Context(), img, true); err != nil {
+			t.Fatalf("%v\n%s", err, &log)
+		}
+
+		if !closed || !l.closed || l.resets != 1 || !bytes.Equal(l.slot, img.data) {
+			t.Fatal("legacy no-ACK update did not complete through the loader")
+		}
+
+		if !strings.Contains(log.String(), "did not acknowledge") {
+			t.Fatalf("missing no-ACK note in log: %s", &log)
+		}
+	})
+}
+
+// Factory 7.1.5.4 Main can leave normal mode without acknowledging 0x1F.
+// The loader must still appear on the original port; a received rejection
+// and a modern firmware that stays silent remain terminal.
+func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
+	img, err := parseImage(mainImage(2000))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		legacy  bool
+		replies [][]byte
+		ok      bool
+		opened  bool
+		mention string
+	}{
+		{"legacy no ack", true, nil, true, true, "did not acknowledge"},
+		{"legacy rejected", true, [][]byte{reply(0x1f, 1)}, false, false, "rejected"},
+		{"legacy bad response", true, [][]byte{{0x5a, 0xa5, 0x1f, 1, 0}}, false, false, "invalid response"},
+		{"modern no ack", false, nil, false, false, "context deadline exceeded"},
+		{"modern ack", false, [][]byte{reply(0x1f)}, true, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := &fakePort{replies: tc.replies}
+				closed := false
+				s := &session{config: cfg, close: func() { closed = true }}
+				l := new(fakeLoader)
+				w := &fakeWaiter{l: l, ready: func() bool { return closed }}
+
+				var log bytes.Buffer
+
+				u := updater{out: &log}
+
+				err := u.programMain(t.Context(), s, w, img, tc.legacy)
+				if (tc.ok && err != nil) || (!tc.ok && (err == nil || !strings.Contains(err.Error(), tc.mention))) {
+					t.Fatalf("%v, log %s", err, log.String())
+				}
+
+				if !tc.ok && closed {
+					t.Fatal("normal device closed after terminal failure")
+				}
+
+				if tc.ok {
+					if !closed || !l.closed || !bytes.Equal(l.slot, img.data) {
+						t.Fatalf("closed=%t loader=%t", closed, l.closed)
+					}
+				} else if l.meta != nil || len(l.writes) != 0 {
+					t.Fatal("wrote to loader after failed mode switch")
+				}
+
+				if tc.mention != "" && !strings.Contains(log.String()+fmt.Sprint(err), tc.mention) {
+					t.Fatalf("missing %q in %q, %v", tc.mention, log.String(), err)
+				}
+			})
+		})
+	}
+}

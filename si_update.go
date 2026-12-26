@@ -87,7 +87,7 @@ func waitSINormal(ctx context.Context, before attachment, old identity, target u
 
 // Full native workflow holds one exclusive lock across normal identification,
 // mode switch, guarded flash, reset and post-restart identity verification.
-func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backupPath string, compatibleLightingSource bool) error {
+func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backupPath string, compatibleLightingSource bool, confirm func(*image) error) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		return errors.New("native SI updates currently require Linux or experimental Windows")
 	}
@@ -237,4 +237,18 @@ func recoverSIRefusal(ctx context.Context, a attachment, id identity, failure er
 	fmt.Printf("SI_PREWRITE_RETURN_VERIFIED backup_saved=%t\n", refusal.backupSaved)
 
 	return fmt.Errorf("%w; original controller returned unchanged (same port, board, Main/SI/RF versions and CRC); no flash erase/program", failure)
+}
+
+// Keep dry-run and the integrated native writer on the same supported transition.
+func checkSITransition(id identity, img *image) error {
+	want := siVersion(img)
+	if want == 0 {
+		return errors.New("unverified SI image")
+	}
+
+	if siOppositeVersion(want) == 0 || id.main != 0x7154 || id.si != siOppositeVersion(want) || id.version != 0x1048 {
+		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", version(id.main), version(id.si), version(want), version(id.version))
+	}
+
+	return nil
 }

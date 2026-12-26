@@ -9,7 +9,7 @@ import (
 )
 
 func TestMainTransition(t *testing.T) {
-	img, err := parseImage(mainFixture(2000))
+	img, err := parseImage(mainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,17 +61,17 @@ func TestUpdate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				img, err := parseImage(fixture(tc.kind, 516))
+				img, err := parseImage(telinkImage(string(tc.kind), 516))
 				if err != nil {
 					t.Fatal(err)
 				}
 
 				stream := reports(img.data)
-				s, c, p := probeSession(tc.kind)
+				s, c, p := currentSession(tc.kind)
 				s.location = "USB(1)"
 				a := s.attachment
 
-				_, c2, p2 := probeSession(tc.kind)
+				_, c2, p2 := currentSession(tc.kind)
 				switch tc.name {
 				case "same CRC":
 					le.PutUint32(p.replies[0][8:], img.crc)
@@ -103,7 +103,7 @@ func TestUpdate(t *testing.T) {
 							return s, nil
 						}
 
-						next, cfg, ota := probeSession(tc.kind)
+						next, cfg, ota := currentSession(tc.kind)
 						next.attachment = a
 						next.close = func() {}
 
@@ -167,17 +167,17 @@ func TestUpdate(t *testing.T) {
 
 func TestLegacyRFEchoUpdate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		img, err := parseImage(fixture(rf, 516))
+		img, err := parseImage(telinkImage(string(rf), 516))
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		stream := reports(img.data)
-		s, c, p := probeFixture(rf, 0x7154, 0x1026, 1)
+		s, c, p := sessionWith(rf, 0x7154, 0x1026, 1)
 		s.location = "USB(1)"
 		a := s.attachment
 
-		_, c2, p2 := probeFixture(rf, 0x7154, 0x1026, 1)
+		_, c2, p2 := sessionWith(rf, 0x7154, 0x1026, 1)
 		c.replies = append(c.replies, c2.replies...)
 		c.replies = append(c.replies, legacyModeEcho(1))
 		p.replies = append(p.replies, p2.replies...)
@@ -195,7 +195,7 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 					return s, nil
 				}
 
-				next, _, ota := probeFixture(rf, 0x7154, 0x1026, 1)
+				next, _, ota := sessionWith(rf, 0x7154, 0x1026, 1)
 				next.attachment = a
 				next.close = func() {}
 
@@ -230,7 +230,7 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 				main, mode = 0x7154, 1
 			}
 
-			before, _, _ := probeFixture(rf, main, 0x1048, mode)
+			before, _, _ := sessionWith(rf, main, 0x1048, mode)
 
 			id, err := probe(t.Context(), before)
 			if err != nil {
@@ -251,7 +251,7 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 						}
 					}
 
-					next, _, _ := probeFixture(rf, main, 0x1048, mode)
+					next, _, _ := sessionWith(rf, main, 0x1048, mode)
 					next.close = func() {}
 
 					return next, nil
@@ -268,7 +268,7 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 
 // An old or unknown SI must neither block a query nor a Main update.
 func TestOldSIOnlyWarns(t *testing.T) {
-	img, err := parseImage(mainFixture(2000))
+	img, err := parseImage(mainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,12 +282,12 @@ func TestOldSIOnlyWarns(t *testing.T) {
 		{[2]byte{0x36, 0x05}, false},
 		{[2]byte{0xff, 0xff}, false},
 	} {
-		s, cfg, _ := probeFixture(rf, 0x7228, 0x1048, 0)
+		s, cfg, _ := sessionWith(rf, 0x7228, 0x1048, 0)
 		s.close = func() {}
 		h := cfg.replies[1]
 		h = h[len(h)-32:]
 		copy(h[19:], tc.si[:])
-		h[31] = sum(h[2:31])
+		h[31] = checksum(h[2:31])
 
 		var log bytes.Buffer
 

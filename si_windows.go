@@ -128,7 +128,7 @@ func siDiskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, strin
 func findSIWindowsDisk(location string) (siWindowsDisk, error) {
 	var found siWindowsDisk
 
-	usb, parents, err := siWindowsUSB(location)
+	instance, parents, err := siWindowsUSB(location)
 	if err != nil {
 		return found, err
 	}
@@ -177,7 +177,7 @@ func findSIWindowsDisk(location string) (siWindowsDisk, error) {
 			root = p
 		}
 
-		if root != usb {
+		if root != instance {
 			continue
 		}
 
@@ -185,7 +185,7 @@ func findSIWindowsDisk(location string) (siWindowsDisk, error) {
 			return found, errors.New("multiple matching BR23 disk interfaces")
 		}
 
-		found = siWindowsDisk{id, usb, location, path}
+		found = siWindowsDisk{id, instance, location, path}
 	}
 
 	if found.path == "" {

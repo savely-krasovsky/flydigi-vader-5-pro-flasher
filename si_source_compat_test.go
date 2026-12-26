@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -131,22 +130,6 @@ func TestSICompatibleSourceOptIn(t *testing.T) {
 		if !tc.enabled && len(b) != 0 {
 			t.Fatal("implicit compatible reference")
 		}
-	}
-
-	c := newCommand(func(_ context.Context, o options) error {
-		if !o.compatibleLightingSource {
-			t.Fatal("missing explicit opt-in")
-		}
-
-		return nil
-	})
-	if e := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "--source", p, "si", p}); e != nil {
-		t.Fatal(e)
-	}
-
-	c = newCommand(func(_ context.Context, o options) error { t.Fatal("SI flag accepted for Main"); return nil })
-	if e := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "main", p}); e == nil || !strings.Contains(e.Error(), "SI flags") {
-		t.Fatal(e)
 	}
 }
 

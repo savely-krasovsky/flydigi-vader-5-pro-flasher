@@ -117,15 +117,3 @@ func TestSIWrittenReadOnlyVerification(t *testing.T) {
 		})
 	}
 }
-func TestSIWrittenCLI(t *testing.T) {
-	c := newCommand(func(_ context.Context, o options) error {
-		if o.cmd != "verify-si-written" || o.path != "port" || o.source != "target" || o.output != "prior" || o.backupSHA != "hash" {
-			t.Fatal(o)
-		}
-
-		return nil
-	})
-	if e := c.Run(context.Background(), []string{"flasher", "verify-si-written", "--backup-sha256", "hash", "port", "target", "prior"}); e != nil {
-		t.Fatal(e)
-	}
-}

@@ -57,3 +57,19 @@ func processes() ([]string, error) {
 
 	return names, nil
 }
+
+func usbAttribute(location, name string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(location, name))
+	return strings.TrimSpace(string(b)), err
+}
+
+func usbNumbers(location string) (id, devnum string, err error) {
+	var v [3]string
+	for i, name := range []string{"idVendor", "idProduct", "devnum"} {
+		if v[i], err = usbAttribute(location, name); err != nil {
+			return "", "", err
+		}
+	}
+
+	return v[0] + ":" + v[1], v[2], nil
+}

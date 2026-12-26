@@ -263,17 +263,3 @@ func siFactoryPayload(img *image) ([]byte, error) {
 func siVersion(img *image) uint16 {
 	return factorySI[fmt.Sprintf("%x", img.digest)]
 }
-
-// Keep dry-run and the integrated native writer on the same supported transition.
-func checkSITransition(id identity, img *image) error {
-	want := siVersion(img)
-	if want == 0 {
-		return errors.New("unverified SI image")
-	}
-
-	if siOppositeVersion(want) == 0 || id.main != 0x7154 || id.si != siOppositeVersion(want) || id.version != 0x1048 {
-		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", version(id.main), version(id.si), version(want), version(id.version))
-	}
-
-	return nil
-}

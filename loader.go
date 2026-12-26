@@ -26,28 +26,6 @@ const (
 	recordPause = 500 * time.Millisecond
 )
 
-// USB descriptors of the loader. ST's 0483:5720 alone does not identify it.
-var (
-	loaderDevice = []byte{18, 1, 0, 2, 0, 0, 0, 64, 0x83, 0x04, 0x20, 0x57, 0, 2, 1, 2, 3, 1}
-	loaderConfig = []byte{
-		9, 2, 27, 0, 1, 1, 0, 0xc0, 0,
-		9, 4, 0, 0, 0, 3, 0, 0, 0,
-		9, 0x21, 0x10, 1, 0, 1, 0x22, 103, 0,
-	}
-	loaderDescriptor = buildLoaderDescriptor()
-)
-
-func buildLoaderDescriptor() []byte {
-	b := []byte{0x06, 0xff, 0x00, 0x09, 1, 0xa1, 1}
-
-	for i, size := range []byte{8, 62, 12, 4, 4} {
-		id := byte(i + 1)
-		b = append(b, 0x85, id, 0x09, id, 0x15, 0, 0x26, 0xff, 0, 0x75, 8, 0x95, size, 0x85, id, 0x09, id, 0xb1, 0x82)
-	}
-
-	return append(b, 0xc0)
-}
-
 // loader exchanges feature reports that start with the report ID.
 type loader interface {
 	SendFeatureReport([]byte) error
@@ -57,29 +35,9 @@ type loader interface {
 
 // loaderWaiter is created while the controller is still in normal mode.
 type loaderWaiter interface {
-	// wait returns the verified loader on the original USB port.
-	wait(context.Context) (loader, error)
+	// Wait returns the verified loader on the original USB port.
+	Wait(context.Context) (loader, error)
 	io.Closer
-}
-
-// errNotActivated marks failures before the new image was marked as valid.
-var errNotActivated = errors.New("the new Main image was not activated")
-
-// crcMPEG2 is the CRC that the boot code expects: not reflected, no final XOR.
-func crcMPEG2(p []byte) uint32 {
-	crc := uint32(0xffffffff)
-	for _, b := range p {
-		crc ^= uint32(b) << 24
-		for range 8 {
-			if crc>>31 != 0 {
-				crc = crc<<1 ^ 0x04c11db7
-			} else {
-				crc <<= 1
-			}
-		}
-	}
-
-	return crc
 }
 
 // activation is feature report 3: magic, CRC and length of the image.
@@ -200,46 +158,6 @@ func activate(ctx context.Context, l loader, img *image) error {
 
 	if !bytes.Equal(b[1:], flag[1:]) {
 		return errors.New("activation readback does not match")
-	}
-
-	return nil
-}
-
-func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, img *image, legacy bool) error {
-	ctx, cancel := context.WithTimeout(ctx, loaderTimeout)
-	defer cancel()
-
-	acked, err := requestModeWith(ctx, s.config, 0, legacy, legacy)
-	if err != nil {
-		return fmt.Errorf("%w: Main mode: %w", errNotActivated, err)
-	}
-
-	if !acked {
-		fmt.Fprintln(u.out, "Main did not acknowledge the mode switch; waiting for the loader on the same USB port.")
-	}
-
-	// The normal USB device is about to disappear.
-	s.close()
-
-	l, err := w.wait(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: Main loader: %w", errNotActivated, err)
-	}
-	defer l.Close()
-
-	fmt.Fprintln(u.out, "Main loader found. Writing the spare slot.")
-
-	if err := stage(ctx, l, img, u.out); err != nil {
-		return fmt.Errorf("%w: %w", errNotActivated, err)
-	}
-
-	if err := activate(ctx, l, img); err != nil {
-		return err
-	}
-
-	// The reset can cut off its own reply. The restarted controller decides.
-	if err := restart(l); err != nil {
-		fmt.Fprintf(u.out, "Loader disconnected during reset (%v).\n", err)
 	}
 
 	return nil

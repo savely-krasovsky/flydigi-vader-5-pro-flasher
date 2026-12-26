@@ -1,0 +1,50 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+// errNotActivated marks failures before the new image was marked as valid.
+var errNotActivated = errors.New("the new Main image was not activated")
+
+func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, img *image, legacy bool) error {
+	ctx, cancel := context.WithTimeout(ctx, loaderTimeout)
+	defer cancel()
+
+	acked, err := requestModeWith(ctx, s.config, 0, legacy, legacy)
+	if err != nil {
+		return fmt.Errorf("%w: Main mode: %w", errNotActivated, err)
+	}
+
+	if !acked {
+		fmt.Fprintln(u.out, "Main did not acknowledge the mode switch; waiting for the loader on the same USB port.")
+	}
+
+	// The normal USB device is about to disappear.
+	s.close()
+
+	l, err := w.Wait(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: Main loader: %w", errNotActivated, err)
+	}
+	defer l.Close()
+
+	fmt.Fprintln(u.out, "Main loader found. Writing the spare slot.")
+
+	if err := stage(ctx, l, img, u.out); err != nil {
+		return fmt.Errorf("%w: %w", errNotActivated, err)
+	}
+
+	if err := activate(ctx, l, img); err != nil {
+		return err
+	}
+
+	// The reset can cut off its own reply. The restarted controller decides.
+	if err := restart(l); err != nil {
+		fmt.Fprintf(u.out, "Loader disconnected during reset (%v).\n", err)
+	}
+
+	return nil
+}

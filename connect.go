@@ -1,33 +1,15 @@
 package main
 
 import (
-	"bufio"
-	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/telesma-app/hid"
-	"golang.org/x/term"
 )
-
-const (
-	vendorID  = 0x37d7
-	productID = 0x2401
-)
-
-// Each supported system provides checkUSBIdentity, openHID, prepareLoader,
-// lockDevice and processes.
-
-type hidPort interface {
-	port
-	io.Closer
-}
 
 func relevant(h *hid.DeviceInfo) bool {
 	return h.UsagePage == 0xffa0 || h.UsagePage == 0xffef || h.UsagePage == 0xffee
@@ -157,56 +139,6 @@ func openDevice(a attachment) (*session, error) {
 	})
 
 	return &session{a, cfg, ota, closeBoth}, nil
-}
-
-func runConnected(ctx context.Context, o options, img *image) error {
-	if o.compatibleLightingSource {
-		if !o.dry || img == nil || img.target != siChip {
-			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
-		}
-
-		if _, err := siCompatibleSourceReference(o.source, 0x3605, true); err != nil {
-			return err
-		}
-	}
-
-	release, err := lockDevice()
-	if err != nil {
-		return err
-	}
-	defer release()
-
-	u := updater{
-		discover:                   discover,
-		open:                       openDevice,
-		prepareLoader:              prepareLoader,
-		ensureIdle:                 ensureIdle,
-		confirm:                    confirm,
-		out:                        os.Stdout,
-		siCompatibleLightingSource: o.compatibleLightingSource,
-	}
-
-	if o.cmd == "dump" {
-		return u.dump(ctx, o)
-	}
-
-	return u.run(ctx, img, o.cmd == "flash" && !o.dry)
-}
-
-func confirm(img *image) error {
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return errors.New("flash requires an interactive console")
-	}
-
-	challenge := fmt.Sprintf("FLASH %s %x", img.target, img.digest[:4])
-	fmt.Printf("Experimental firmware update. A failed update may leave the device unusable.\nClose games and controller apps. Keep the USB connection and power stable.\nType %q to write: ", challenge)
-
-	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil || strings.TrimRight(line, "\r\n") != challenge {
-		return errors.New("cancelled before update mode")
-	}
-
-	return nil
 }
 
 // Programs known to talk to the controller, without the Windows extension.

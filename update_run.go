@@ -1,0 +1,68 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+)
+
+// runOptions selects what runUpdate may do with an image.
+type runOptions struct {
+	// Without write the device is only checked.
+	write   bool
+	confirm func(*image) error
+
+	// A dry run may accept a lighting-only variant of the stock SI firmware at
+	// source, see siCompatibleSourceReference.
+	siCompatibleLightingSource bool
+	source                     string
+}
+
+func newUpdater() updater {
+	return updater{
+		discover:      discover,
+		open:          openDevice,
+		prepareLoader: prepareLoader,
+		ensureIdle:    ensureIdle,
+		out:           os.Stdout,
+	}
+}
+
+// runUpdate checks the connected device and updates it with the image. It only
+// shows the device without an image.
+func runUpdate(ctx context.Context, img *image, o runOptions) error {
+	if o.siCompatibleLightingSource {
+		if o.write || img == nil || img.target != siChip {
+			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
+		}
+
+		if _, err := siCompatibleSourceReference(o.source, 0x3605, true); err != nil {
+			return err
+		}
+	}
+
+	release, err := lockDevice()
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	u := newUpdater()
+	u.confirm = o.confirm
+	u.siCompatibleLightingSource = o.siCompatibleLightingSource
+
+	return u.run(ctx, img, o.write)
+}
+
+// runDump saves a part of the Main flash of the connected controller.
+func runDump(ctx context.Context, o dumpOptions) error {
+	release, err := lockDevice()
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	u := newUpdater()
+
+	return u.dump(ctx, o)
+}

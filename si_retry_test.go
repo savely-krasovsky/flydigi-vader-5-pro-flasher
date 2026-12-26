@@ -92,7 +92,7 @@ func TestSIPrewriteReadRetryPolicy(t *testing.T) {
 	}
 }
 func TestSIPrewriteNoLoaderErrorMessage(t *testing.T) {
-	e := flashSIOpenPrepared(context.Background(), "mock", nil, siFixtureImage(t, 0x3518), nil, nil, nil, nil, func(context.Context, string, func(siExchange, func(bool), func() error) error) error {
+	e := flashSIOpenPrepared(context.Background(), "mock", nil, siFixtureImage(0x3518), nil, nil, nil, nil, func(context.Context, string, func(siExchange, func(bool), func() error) error) error {
 		return errors.New("readiness failure")
 	})
 	if e == nil || !strings.Contains(e.Error(), "public RAM loader not established") || !strings.Contains(e.Error(), "no flash erase/program") {
