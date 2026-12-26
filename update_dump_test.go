@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
@@ -38,7 +39,7 @@ func TestDump(t *testing.T) {
 				}
 
 				closed := false
-				s.close = func() { closed = true }
+				s.Close = func() { closed = true }
 
 				f := testkit.NewFlash()
 				w := &fakeDumpWaiter{l: f, ready: func() bool { return closed }}
@@ -58,9 +59,9 @@ func TestDump(t *testing.T) {
 
 				u := updater{
 					out:           &log,
-					discover:      func() (attachment, error) { return s.attachment, nil },
-					open:          func(attachment) (*session, error) { return s, nil },
-					prepareLoader: func(attachment) (loaderWaiter, error) { return w, nil },
+					discover:      func() (device.Attachment, error) { return s.Attachment, nil },
+					open:          func(device.Attachment) (*device.Session, error) { return s, nil },
+					prepareLoader: func(device.Attachment) (loaderWaiter, error) { return w, nil },
 					ensureIdle:    func() error { return nil },
 				}
 
@@ -111,7 +112,7 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s, c, _ := sessionWith(firmware.RF, tc.main, tc.version, tc.mode)
 				closed := false
-				s.close = func() { closed = true }
+				s.Close = func() { closed = true }
 
 				f := testkit.NewFlash()
 				w := &fakeDumpWaiter{l: f, ready: func() bool { return closed }}
@@ -122,9 +123,9 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 
 				u := updater{
 					out:           &log,
-					discover:      func() (attachment, error) { return s.attachment, nil },
-					open:          func(attachment) (*session, error) { return s, nil },
-					prepareLoader: func(attachment) (loaderWaiter, error) { return w, nil },
+					discover:      func() (device.Attachment, error) { return s.Attachment, nil },
+					open:          func(device.Attachment) (*device.Session, error) { return s, nil },
+					prepareLoader: func(device.Attachment) (loaderWaiter, error) { return w, nil },
 					ensureIdle:    func() error { return nil },
 				}
 

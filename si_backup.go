@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
@@ -18,12 +19,12 @@ import (
 // A read-only backup uses only verified normal entry combinations. Current
 // GPA6 frame was independently physically tested on Main 7.2.2.8/SI 3.6.0.5
 // via the same isolated Linux port. The Windows transport is cross-tested only.
-func validateSIBackupIdentity(a attachment, id identity) error {
-	legacy := id.main == 0x7154 && siPhysicalHash(id.si) != ""
+func validateSIBackupIdentity(a device.Attachment, id device.Identity) error {
+	legacy := id.Main == 0x7154 && siPhysicalHash(id.SI) != ""
 
-	current := id.main == 0x7228 && id.si == 0x3605
-	if a.location == "" || a.kind != firmware.RF || id.version != 0x1048 || (!legacy && !current) {
-		return fmt.Errorf("SI backup requires wired F5 with RF 1.0.4.8, Main 7.1.5.4 with SI 3.5.1.8/3.6.0.5, or Main 7.2.2.8 with SI 3.6.0.5; got %s/%s/%s", firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version))
+	current := id.Main == 0x7228 && id.SI == 0x3605
+	if a.Location == "" || a.Kind != firmware.RF || id.Version != 0x1048 || (!legacy && !current) {
+		return fmt.Errorf("SI backup requires wired F5 with RF 1.0.4.8, Main 7.1.5.4 with SI 3.5.1.8/3.6.0.5, or Main 7.2.2.8 with SI 3.6.0.5; got %s/%s/%s", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 	}
 
 	return nil
@@ -31,15 +32,15 @@ func validateSIBackupIdentity(a attachment, id identity) error {
 
 // A backup does not change any component. Reported SI, board UID, Main/RF,
 // active RF CRC and port must all be identical after RUN_APP.
-func verifySIBackupReturn(before, after attachment, old, id identity) error {
-	if before.location != after.location || before.kind != firmware.RF || after.kind != firmware.RF || old != id {
+func verifySIBackupReturn(before, after device.Attachment, old, id device.Identity) error {
+	if before.Location != after.Location || before.Kind != firmware.RF || after.Kind != firmware.RF || old != id {
 		return errors.New("returned port, board identity, firmware version or RF CRC changed after SI backup")
 	}
 
 	return nil
 }
 
-func waitSIBackupReturn(ctx context.Context, before attachment, old identity) error {
+func waitSIBackupReturn(ctx context.Context, before device.Attachment, old device.Identity) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
@@ -50,20 +51,20 @@ func waitSIBackupReturn(ctx context.Context, before attachment, old identity) er
 			return fmt.Errorf("normal return verification cancelled: %w", err)
 		}
 
-		a, err := discover()
-		if err == nil && a.location == before.location && a.kind == firmware.RF {
-			s, err := openDevice(a)
+		a, err := device.Discover()
+		if err == nil && a.Location == before.Location && a.Kind == firmware.RF {
+			s, err := device.Open(a)
 			if err == nil {
-				id, err := probe(ctx, s)
-				s.close()
+				id, err := device.Probe(ctx, s)
+				s.Close()
 
 				if err == nil {
-					if id.uid != old.uid {
+					if id.UID != old.UID {
 						return errors.New("different board returned; stop")
 					}
 
 					if err = verifySIBackupReturn(before, a, old, id); err == nil {
-						fmt.Printf("Original controller returned at %s: Main %s, SI %s, RF %s, CRC %08x unchanged.\n", a.location, firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version), id.crc)
+						fmt.Printf("Original controller returned at %s: Main %s, SI %s, RF %s, CRC %08x unchanged.\n", a.Location, firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version), id.CRC)
 						return nil
 					}
 				}
@@ -182,45 +183,45 @@ func (d *siBackupDestination) save(data []byte) error {
 type siBackupOps struct {
 	idle     func() error
 	lock     func() (func(), error)
-	discover func() (attachment, error)
-	open     func(attachment) (*session, error)
-	probe    func(context.Context, *session) (identity, error)
-	enter    func(context.Context, *session, identity) error
+	discover func() (device.Attachment, error)
+	open     func(device.Attachment) (*device.Session, error)
+	probe    func(context.Context, *device.Session) (device.Identity, error)
+	enter    func(context.Context, *device.Session, device.Identity) error
 	read     func(context.Context, string, []byte) ([]byte, error)
 	save     func([]byte) error
 	reset    func(context.Context, string) error
-	wait     func(context.Context, attachment, identity) error
+	wait     func(context.Context, device.Attachment, device.Identity) error
 }
 
 // Only the two proven mode-entry frames. The original flash path continues
 // to use requestSIEntry (legacy frame); the current frame is backup-only.
-func siBackupEntryFrame(id identity) ([]byte, error) {
-	if err := validateSIBackupIdentity(attachment{kind: firmware.RF, location: "verified"}, id); err != nil {
+func siBackupEntryFrame(id device.Identity) ([]byte, error) {
+	if err := validateSIBackupIdentity(device.Attachment{Kind: firmware.RF, Location: "verified"}, id); err != nil {
 		return nil, err
 	}
 
-	if id.main == 0x7154 {
+	if id.Main == 0x7154 {
 		return siSwitchFrame(), nil
 	}
 	// GPA6 current frame places checksum at byte 31 of report payload.
-	// Include report ID 0 on both platforms, matching configFrame and native
+	// Include report ID 0 on both platforms, matching ConfigFrame and native
 	// HID port.Write; verified Python Linux endpoint prefixes report ID too.
-	f := configFrame(0x1f, 2)
+	f := device.ConfigFrame(0x1f, 2)
 
 	return f[:], nil
 }
 
-func enterSIBackupPlatform(ctx context.Context, s *session, id identity) error {
+func enterSIBackupPlatform(ctx context.Context, s *device.Session, id device.Identity) error {
 	frame, err := siBackupEntryFrame(id)
 	if err != nil {
 		return err
 	}
 
-	return enterSIPlatformWith(ctx, s, func(ctx context.Context, s *session) error {
+	return enterSIPlatformWith(ctx, s, func(ctx context.Context, s *device.Session) error {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 
-		return write(ctx, s.config, frame)
+		return device.Write(ctx, s.Config, frame)
 	})
 }
 
@@ -266,7 +267,7 @@ func runSIBackup(ctx context.Context, blob []byte, currentAllowed bool, ops siBa
 	if err != nil {
 		return err
 	}
-	defer s.close()
+	defer s.Close()
 
 	id, err := ops.probe(ctx, s)
 	if err != nil {
@@ -277,7 +278,7 @@ func runSIBackup(ctx context.Context, blob []byte, currentAllowed bool, ops siBa
 		return err
 	}
 
-	if id.main == 0x7228 {
+	if id.Main == 0x7228 {
 		if !currentAllowed {
 			return errors.New("current Main 7.2.2.8 entry was validated on the custom preview only; re-run with --current-main only for that known combination")
 		}
@@ -294,13 +295,13 @@ func runSIBackup(ctx context.Context, blob []byte, currentAllowed bool, ops siBa
 		return err
 	}
 
-	fmt.Printf("Verified original wired F5 at %s; entering BR23 for READ-ONLY backup. No flash erase or program.\n", a.location)
+	fmt.Printf("Verified original wired F5 at %s; entering BR23 for READ-ONLY backup. No flash erase or program.\n", a.Location)
 
 	if err = ops.enter(ctx, s, id); err != nil {
 		return fmt.Errorf("SI entry failed; no flash erase/program attempted; inspect the original port before recovery, do not retry blindly: %w", err)
 	}
 
-	s.close()
+	s.Close()
 
 	if err = ctx.Err(); err != nil {
 		return fmt.Errorf("backup cancelled after entry; no flash write; inspect loader at original port: %w", err)
@@ -308,7 +309,7 @@ func runSIBackup(ctx context.Context, blob []byte, currentAllowed bool, ops siBa
 
 	readStart := time.Now()
 
-	before, err := ops.read(ctx, a.location, blob)
+	before, err := ops.read(ctx, a.Location, blob)
 	if err != nil {
 		return fmt.Errorf("SI read failed; no flash write; do not reset blindly, check exact loader at original port: %w", err)
 	}
@@ -329,10 +330,10 @@ func runSIBackup(ctx context.Context, blob []byte, currentAllowed bool, ops siBa
 	fmt.Printf("Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
 
 	payload := fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize]))
-	if verifiedSISourceFlash(before, id.si) {
-		fmt.Printf("Factory SI %s payload+marker verified: %s.\n", firmware.FormatVersion(id.si), payload)
+	if verifiedSISourceFlash(before, id.SI) {
+		fmt.Printf("Factory SI %s payload+marker verified: %s.\n", firmware.FormatVersion(id.SI), payload)
 	} else {
-		fmt.Printf("Unknown/non-factory SI payload for reported %s: %s. Backup only; native source restrictions unchanged.\n", firmware.FormatVersion(id.si), payload)
+		fmt.Printf("Unknown/non-factory SI payload for reported %s: %s. Backup only; native source restrictions unchanged.\n", firmware.FormatVersion(id.SI), payload)
 	}
 
 	if err = ctx.Err(); err != nil {
@@ -342,7 +343,7 @@ func runSIBackup(ctx context.Context, blob []byte, currentAllowed bool, ops siBa
 	// independently checks exact USB/loader/identity before RUN_APP. A USB
 	// disconnect may interrupt the response; only the unchanged normal board
 	// proves success, and no retry is attempted.
-	if err = ops.reset(ctx, a.location); err != nil {
+	if err = ops.reset(ctx, a.Location); err != nil {
 		fmt.Printf("SI backup reset response: %v; checking normal return without retry.\n", err)
 	}
 
@@ -377,6 +378,6 @@ func backupSI(ctx context.Context, loaderPath, output string, currentAllowed boo
 	}
 	defer d.close()
 
-	return runSIBackup(ctx, blob, currentAllowed, siBackupOps{idle: ensureIdle, lock: usb.Lock, discover: discover, open: openDevice, probe: probe,
+	return runSIBackup(ctx, blob, currentAllowed, siBackupOps{idle: device.EnsureIdle, lock: usb.Lock, discover: device.Discover, open: device.Open, probe: device.Probe,
 		enter: enterSIBackupPlatform, read: readSIBackupLocked, save: d.save, reset: resetSIOpenLoaderLocked, wait: waitSIBackupReturn})
 }

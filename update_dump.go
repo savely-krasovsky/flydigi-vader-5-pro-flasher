@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
@@ -23,22 +24,22 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 		return err
 	}
 
-	if a.kind != firmware.Main.Connection() {
-		return fmt.Errorf("connected %s, a dump needs the controller on a cable", a.kind)
+	if a.Kind != firmware.Main.Connection() {
+		return fmt.Errorf("connected %s, a dump needs the controller on a cable", a.Kind)
 	}
 
 	s, err := u.open(a)
 	if err != nil {
 		return err
 	}
-	defer s.close()
+	defer s.Close()
 
 	id, err := u.identify(ctx, s)
 	if err != nil {
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s\n", a.location, firmware.FormatVersion(id.main))
+	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s\n", a.Location, firmware.FormatVersion(id.Main))
 
 	w, err := u.prepareLoader(a)
 	if err != nil {
@@ -56,7 +57,7 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 		return err
 	}
 
-	data, err := u.readMain(ctx, s, w, o, legacyMain(id.main))
+	data, err := u.readMain(ctx, s, w, o, device.LegacyMain(id.Main))
 	if err == nil {
 		_, err = f.Write(data)
 	}
@@ -77,11 +78,11 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 	return nil
 }
 
-func (u *updater) readMain(ctx context.Context, s *session, w loaderWaiter, o dumpOptions, legacy bool) ([]byte, error) {
+func (u *updater) readMain(ctx context.Context, s *device.Session, w loaderWaiter, o dumpOptions, legacy bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, loaderTimeout)
 	defer cancel()
 
-	acked, err := requestModeWith(ctx, s.config, 0, legacy, legacy)
+	acked, err := device.RequestMode(ctx, s.Config, 0, legacy, legacy)
 	if err != nil {
 		return nil, fmt.Errorf("switch to Main mode: %w", err)
 	}
@@ -91,7 +92,7 @@ func (u *updater) readMain(ctx context.Context, s *session, w loaderWaiter, o du
 	}
 
 	// The normal USB device is about to disappear.
-	s.close()
+	s.Close()
 
 	l, err := w.Wait(ctx)
 	if err != nil {

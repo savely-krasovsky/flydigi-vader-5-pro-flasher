@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
@@ -22,52 +23,52 @@ func siSwitchFrame() []byte {
 	return b
 }
 
-func validateSINormalIdentity(a attachment, id identity, target uint16) error {
+func validateSINormalIdentity(a device.Attachment, id device.Identity, target uint16) error {
 	return validateSINormalTransition(a, id, target, false)
 }
 
-func validateSINormalTransition(a attachment, id identity, target uint16, sameStockRestore bool) error {
+func validateSINormalTransition(a device.Attachment, id device.Identity, target uint16, sameStockRestore bool) error {
 	source := siOppositeVersion(target)
 	if sameStockRestore && target == 0x3605 {
 		source = 0x3605
 	}
 
-	if a.kind != firmware.RF || id.main != 0x7154 || id.si != source || source == 0 || id.version != 0x1048 || (sameStockRestore && target != 0x3605) {
-		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, SI %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(source), firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version))
+	if a.Kind != firmware.RF || id.Main != 0x7154 || id.SI != source || source == 0 || id.Version != 0x1048 || (sameStockRestore && target != 0x3605) {
+		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, SI %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(source), firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 	}
 
 	return nil
 }
 
-func verifySIReturn(before, after attachment, old, id identity, target uint16) error {
-	if before.location != after.location || after.kind != firmware.RF || id.uid != old.uid || id.main != old.main || id.version != old.version || id.crc != old.crc || id.si != target || siOppositeVersion(target) == 0 || old.si != siOppositeVersion(target) {
+func verifySIReturn(before, after device.Attachment, old, id device.Identity, target uint16) error {
+	if before.Location != after.Location || after.Kind != firmware.RF || id.UID != old.UID || id.Main != old.Main || id.Version != old.Version || id.CRC != old.CRC || id.SI != target || siOppositeVersion(target) == 0 || old.SI != siOppositeVersion(target) {
 		return errors.New("returned controller port, board identity, Main/RF or SI version did not match update plan")
 	}
 
 	return nil
 }
 
-func waitSINormal(ctx context.Context, before attachment, old identity, target uint16) error {
+func waitSINormal(ctx context.Context, before device.Attachment, old device.Identity, target uint16) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
 	var last error
 
 	for {
-		a, err := discover()
-		if err == nil && a.location == before.location && a.kind == firmware.RF {
-			s, err := openDevice(a)
+		a, err := device.Discover()
+		if err == nil && a.Location == before.Location && a.Kind == firmware.RF {
+			s, err := device.Open(a)
 			if err == nil {
-				id, err := probe(ctx, s)
-				s.close()
+				id, err := device.Probe(ctx, s)
+				s.Close()
 
 				if err == nil {
-					if id.uid != old.uid {
+					if id.UID != old.UID {
 						return errors.New("different board returned; stop")
 					}
 
 					if err = verifySIReturn(before, a, old, id, target); err == nil {
-						fmt.Printf("Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version))
+						fmt.Printf("Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 						return nil
 					}
 				}
@@ -145,7 +146,7 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 	}
 	defer d.close()
 
-	if err := ensureIdle(); err != nil {
+	if err := device.EnsureIdle(); err != nil {
 		return err
 	}
 
@@ -155,18 +156,18 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 	}
 	defer release()
 
-	a, err := discover()
+	a, err := device.Discover()
 	if err != nil {
 		return err
 	}
 
-	s, err := openDevice(a)
+	s, err := device.Open(a)
 	if err != nil {
 		return err
 	}
-	defer s.close()
+	defer s.Close()
 
-	id, err := probe(ctx, s)
+	id, err := device.Probe(ctx, s)
 	if err != nil {
 		return err
 	}
@@ -175,7 +176,7 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		return err
 	}
 
-	now, err := discover()
+	now, err := device.Discover()
 	if err != nil || now != a {
 		return errors.New("USB attachment changed before mode switch")
 	}
@@ -186,14 +187,14 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		return err
 	}
 
-	s.close()
+	s.Close()
 
-	if err := flashSIOpenPrepared(ctx, a.location, b, target, targetPayload, reference, d.save, confirm, withSIOpenDeviceLocked); err != nil {
+	if err := flashSIOpenPrepared(ctx, a.Location, b, target, targetPayload, reference, d.save, confirm, withSIOpenDeviceLocked); err != nil {
 		return recoverSIRefusal(ctx, a, id, err, resetSIOpenLoaderLocked, waitSIBackupReturn)
 	}
 	// RUN_APP may disconnect USB before acknowledgement. Do not retry:
 	// only the same board with the verified target SI version proves success.
-	if err := resetSIOpenLoaderLocked(ctx, a.location); err != nil {
+	if err := resetSIOpenLoaderLocked(ctx, a.Location); err != nil {
 		fmt.Printf("SI reset response: %v\n", err)
 	}
 
@@ -207,7 +208,7 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 // A refusal remains a nonzero command exit, even if the original controller
 // was safely returned. Never retry a reset or treat a failed response alone
 // as proof of return. No recovery on untyped or post-write errors.
-func recoverSIRefusal(ctx context.Context, a attachment, id identity, failure error, reset func(context.Context, string) error, wait func(context.Context, attachment, identity) error) error {
+func recoverSIRefusal(ctx context.Context, a device.Attachment, id device.Identity, failure error, reset func(context.Context, string) error, wait func(context.Context, device.Attachment, device.Identity) error) error {
 	var refusal *siPreWriteRefusal
 	if !errors.As(failure, &refusal) {
 		return failure
@@ -223,7 +224,7 @@ func recoverSIRefusal(ctx context.Context, a attachment, id identity, failure er
 		fmt.Println("SI update refused before erase/program. Requesting one guarded restart; no flash write.")
 	}
 
-	if err := reset(ctx, a.location); err != nil {
+	if err := reset(ctx, a.Location); err != nil {
 		fmt.Printf("SI refusal reset response: %v; checking unchanged controller without retry.\n", err)
 	}
 
@@ -243,14 +244,14 @@ func recoverSIRefusal(ctx context.Context, a attachment, id identity, failure er
 }
 
 // Keep dry-run and the integrated native writer on the same supported transition.
-func checkSITransition(id identity, img *firmware.Image) error {
+func checkSITransition(id device.Identity, img *firmware.Image) error {
 	want := firmware.SIVersion(img)
 	if want == 0 {
 		return errors.New("unverified SI image")
 	}
 
-	if siOppositeVersion(want) == 0 || id.main != 0x7154 || id.si != siOppositeVersion(want) || id.version != 0x1048 {
-		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(want), firmware.FormatVersion(id.version))
+	if siOppositeVersion(want) == 0 || id.Main != 0x7154 || id.SI != siOppositeVersion(want) || id.Version != 0x1048 {
+		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(want), firmware.FormatVersion(id.Version))
 	}
 
 	return nil

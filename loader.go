@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
+
+var le = binary.LittleEndian
 
 // The Main firmware contains its own USB loader. Update mode 0 connects it to
 // the cable instead of the radio chip. The loader writes to a spare flash slot

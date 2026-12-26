@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
@@ -41,12 +42,12 @@ func isolatedSIUSBTree(entries []string, target string) bool {
 
 	return seen
 }
-func enterSIPlatform(ctx context.Context, s *session) error {
+func enterSIPlatform(ctx context.Context, s *device.Session) error {
 	return enterSIPlatformWith(ctx, s, requestSIEntry)
 }
 
-func enterSIPlatformWith(ctx context.Context, s *session, request func(context.Context, *session) error) (err error) {
-	loc, err := filepath.EvalSymlinks(s.location)
+func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(context.Context, *device.Session) error) (err error) {
+	loc, err := filepath.EvalSymlinks(s.Location)
 	if err != nil {
 		return err
 	}
@@ -100,7 +101,7 @@ func enterSIPlatformWith(ctx context.Context, s *session, request func(context.C
 		return err
 	}
 
-	s.close()
+	s.Close()
 
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

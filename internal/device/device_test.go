@@ -1,4 +1,4 @@
-package main
+package device
 
 import (
 	"bytes"
@@ -14,12 +14,12 @@ func TestProbeOnlyQueriesInformation(t *testing.T) {
 	for kind, want := range map[firmware.Target]string{firmware.RF: "1.0.4.8", firmware.Dongle: "0.4.8.5"} {
 		s, cfg, ota := probeSession(kind)
 
-		id, err := probe(t.Context(), s)
+		id, err := Probe(t.Context(), s)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if firmware.FormatVersion(id.version) != want || firmware.FormatVersion(id.main) != "7.2.2.8" || id.crc != 0x9f98dadc || id.uid[12] != 11 {
+		if firmware.FormatVersion(id.Version) != want || firmware.FormatVersion(id.Main) != "7.2.2.8" || id.CRC != 0x9f98dadc || id.UID[12] != 11 {
 			t.Fatal("invalid identity")
 		}
 
@@ -52,13 +52,13 @@ func TestProbeFactorySets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, _ := probeFixture(tc.kind, tc.main, tc.version, tc.mode)
 
-			id, err := probe(t.Context(), s)
+			id, err := Probe(t.Context(), s)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if id.main != tc.main || id.version != tc.version {
-				t.Fatalf("got Main %s, %s %s", firmware.FormatVersion(id.main), tc.kind, firmware.FormatVersion(id.version))
+			if id.Main != tc.main || id.Version != tc.version {
+				t.Fatalf("got Main %s, %s %s", firmware.FormatVersion(id.Main), tc.kind, firmware.FormatVersion(id.Version))
 			}
 		})
 	}
@@ -79,7 +79,7 @@ func TestProbeFactorySets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, _ := probeFixture(tc.kind, tc.main, tc.version, tc.mode)
 
-			if _, err := probe(t.Context(), s); err == nil {
+			if _, err := Probe(t.Context(), s); err == nil {
 				t.Fatal("accepted undocumented connection mode")
 			}
 		})
@@ -94,24 +94,24 @@ func TestProbeDongleChecksumStrict(t *testing.T) {
 	h[31] = testkit.Checksum(h[2:31]) - (0x04 + 0x67) - 1
 	cfg.Replies[1] = append([]byte{0}, h...)
 
-	if _, err := probe(t.Context(), s); err == nil {
+	if _, err := Probe(t.Context(), s); err == nil {
 		t.Fatal("accepted a receiver reply with an invalid checksum")
 	}
 }
 
 func TestProbeRejectsWrongDevice(t *testing.T) {
-	for name, edit := range map[string]func(*session, *testkit.Port, *testkit.Port){
-		"transport": func(s *session, _, _ *testkit.Port) { s.kind = firmware.RF },
-		"type":      func(_ *session, c, _ *testkit.Port) { c.Replies[1] = testkit.Reply(1, 129, 1) },
-		"checksum":  func(_ *session, c, _ *testkit.Port) { c.Replies[1][32] ^= 1 },
-		"uid":       func(_ *session, c, _ *testkit.Port) { c.Replies[2] = testkit.Reply(4, 0x14, 0x20) },
-		"vendor":    func(_ *session, _, p *testkit.Port) { p.Replies[0][4] = 0 },
+	for name, edit := range map[string]func(*Session, *testkit.Port, *testkit.Port){
+		"transport": func(s *Session, _, _ *testkit.Port) { s.Kind = firmware.RF },
+		"type":      func(_ *Session, c, _ *testkit.Port) { c.Replies[1] = testkit.Reply(1, 129, 1) },
+		"checksum":  func(_ *Session, c, _ *testkit.Port) { c.Replies[1][32] ^= 1 },
+		"uid":       func(_ *Session, c, _ *testkit.Port) { c.Replies[2] = testkit.Reply(4, 0x14, 0x20) },
+		"vendor":    func(_ *Session, _, p *testkit.Port) { p.Replies[0][4] = 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, c, p := probeSession(firmware.Dongle)
 			edit(s, c, p)
 
-			if _, err := probe(t.Context(), s); err == nil {
+			if _, err := Probe(t.Context(), s); err == nil {
 				t.Fatal("invalid identity accepted")
 			}
 		})
@@ -125,14 +125,14 @@ func TestTargetProtocol(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		stream := reports(img.Data)
+		stream := Reports(img.Data)
 
 		for _, endEcho := range []bool{true, false} {
 			cfg := &testkit.Port{Replies: [][]byte{testkit.Reply(0x1f, 0)}}
 			ota := testkit.Echo(stream, endEcho)
 
-			s := session{attachment: attachment{kind: kind}, config: cfg, ota: ota}
-			if err := s.program(t.Context(), img, io.Discard, false); err != nil {
+			s := Session{Attachment: Attachment{Kind: kind}, Config: cfg, OTA: ota}
+			if err := s.Program(t.Context(), img, io.Discard, false); err != nil {
 				t.Fatal(err)
 			}
 
@@ -166,14 +166,14 @@ func TestNoStartOnRejectedMode(t *testing.T) {
 	for _, r := range [][][]byte{nil, {testkit.Reply(0x1f, 1)}, {testkit.Reply(0x1f, 2)}, {testkit.Reply(0x1f, 0, 1)}} {
 		c, p := &testkit.Port{Replies: r}, new(testkit.Port)
 
-		s := session{attachment: attachment{kind: firmware.RF}, config: c, ota: p}
-		if s.program(t.Context(), img, io.Discard, false) == nil || len(c.Writes) != 1 || len(p.Writes) > 0 {
+		s := Session{Attachment: Attachment{Kind: firmware.RF}, Config: c, OTA: p}
+		if s.Program(t.Context(), img, io.Discard, false) == nil || len(c.Writes) != 1 || len(p.Writes) > 0 {
 			t.Fatal("RF mode rejection was not terminal")
 		}
 	}
 
 	s, c, p := probeSession(firmware.Dongle)
-	if s.program(t.Context(), img, io.Discard, false) == nil || len(c.Writes)+len(p.Writes) != 0 {
+	if s.Program(t.Context(), img, io.Discard, false) == nil || len(c.Writes)+len(p.Writes) != 0 {
 		t.Fatal("RF image sent to receiver")
 	}
 }
@@ -211,7 +211,7 @@ func TestRequestModeAckFormats(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &testkit.Port{Replies: [][]byte{tc.reply}}
-			acked, err := requestModeWith(t.Context(), d, tc.component, tc.legacy, tc.allowMissing)
+			acked, err := RequestMode(t.Context(), d, tc.component, tc.legacy, tc.allowMissing)
 
 			if tc.failure == "" {
 				if err != nil || !acked {
@@ -234,7 +234,7 @@ func TestLegacyRFEchoAck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stream := reports(img.Data)
+	stream := Reports(img.Data)
 	bad := testkit.LegacyModeEcho(1)
 	bad[31] ^= 1
 
@@ -252,9 +252,9 @@ func TestLegacyRFEchoAck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &testkit.Port{Replies: [][]byte{tc.reply}}
 			ota := testkit.Echo(stream, false)
-			s := session{attachment: attachment{kind: firmware.RF}, config: cfg, ota: ota}
+			s := Session{Attachment: Attachment{Kind: firmware.RF}, Config: cfg, OTA: ota}
 
-			err := s.program(t.Context(), img, io.Discard, tc.legacy)
+			err := s.Program(t.Context(), img, io.Discard, tc.legacy)
 			if !tc.ok {
 				if err == nil || len(ota.Writes) != 0 {
 					t.Fatalf("err=%v, transfers=%d", err, len(ota.Writes))
@@ -281,7 +281,7 @@ func TestLegacyRFEchoAck(t *testing.T) {
 func TestLegacyReceiverInfoChecksum(t *testing.T) {
 	for _, main := range []uint16{0x7144, 0x7154, 0x7228} {
 		mode := byte(1)
-		if legacyMain(main) {
+		if LegacyMain(main) {
 			mode = 2
 		}
 
@@ -289,7 +289,7 @@ func TestLegacyReceiverInfoChecksum(t *testing.T) {
 		h := cfg.Replies[1][1:]
 		h[31] -= h[17] + h[18]
 
-		if id, err := probe(t.Context(), s); err != nil || id.version != 0x0467 {
+		if id, err := Probe(t.Context(), s); err != nil || id.Version != 0x0467 {
 			t.Fatalf("old receiver with %04x: %+v %v", main, id, err)
 		}
 	}
@@ -309,19 +309,19 @@ func TestLegacyReceiverInfoChecksum(t *testing.T) {
 				h[20]++
 			}
 
-			if _, err := probe(t.Context(), s); err == nil {
+			if _, err := Probe(t.Context(), s); err == nil {
 				t.Fatalf("accepted corrupted response (%s, %s)", kind, change)
 			}
 		}
 	}
 }
 
-func probeSession(kind firmware.Target) (*session, *testkit.Port, *testkit.Port) {
+func probeSession(kind firmware.Target) (*Session, *testkit.Port, *testkit.Port) {
 	return probeFixture(kind, 0x7228, map[firmware.Target]uint16{firmware.RF: 0x1048, firmware.Dongle: 0x0485}[kind], map[firmware.Target]byte{firmware.RF: 0, firmware.Dongle: 1}[kind])
 }
 
-func probeFixture(kind firmware.Target, main, version uint16, mode byte) (*session, *testkit.Port, *testkit.Port) {
+func probeFixture(kind firmware.Target, main, version uint16, mode byte) (*Session, *testkit.Port, *testkit.Port) {
 	cfg, ota := testkit.ProbePorts(string(kind), main, version, mode)
 
-	return &session{attachment: attachment{kind: kind}, config: cfg, ota: ota}, cfg, ota
+	return &Session{Attachment: Attachment{Kind: kind}, Config: cfg, OTA: ota}, cfg, ota
 }

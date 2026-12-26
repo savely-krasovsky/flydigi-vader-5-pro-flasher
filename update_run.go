@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
@@ -23,10 +24,10 @@ type runOptions struct {
 
 func newUpdater() updater {
 	return updater{
-		discover:      discover,
-		open:          openDevice,
+		discover:      device.Discover,
+		open:          device.Open,
 		prepareLoader: prepareLoader,
-		ensureIdle:    ensureIdle,
+		ensureIdle:    device.EnsureIdle,
 		out:           os.Stdout,
 	}
 }

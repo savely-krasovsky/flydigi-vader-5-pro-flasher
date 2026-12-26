@@ -1,4 +1,4 @@
-package main
+package device
 
 import (
 	"errors"
@@ -36,7 +36,7 @@ func TestPair(t *testing.T) {
 		kind firmware.Target
 	}{{wired, firmware.RF}, {receiver, firmware.Dongle}} {
 		a, err := pair("USB(1)", []hid.DeviceInfo{tc.h, cfg})
-		if err != nil || a.kind != tc.kind || a.otaPath != tc.h.Path || a.configPath != "a" || a.location != "USB(1)" {
+		if err != nil || a.Kind != tc.kind || a.OTAPath != tc.h.Path || a.configPath != "a" || a.Location != "USB(1)" {
 			t.Fatalf("pair: %+v, %v", a, err)
 		}
 	}

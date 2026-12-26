@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
@@ -165,13 +166,13 @@ var (
 )
 
 // prepareLoader also finds missing usbfs permissions before the mode change.
-func prepareLoader(a attachment) (loaderWaiter, error) {
-	n, err := openUSB(a.location, normalUSB)
+func prepareLoader(a device.Attachment) (loaderWaiter, error) {
+	n, err := openUSB(a.Location, normalUSB)
 	if err != nil {
 		return nil, err
 	}
 
-	return &usbWaiter{a.location, n}, nil
+	return &usbWaiter{a.Location, n}, nil
 }
 
 func (w *usbWaiter) Close() error { return w.normal.Close() }

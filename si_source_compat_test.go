@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
@@ -276,11 +277,11 @@ func runSICompatibleMock(t *testing.T, same bool) {
 					t.Fatal("no-op attempted modification", e)
 				}
 
-				a := attachment{kind: firmware.RF, location: "mock"}
-				id := identity{main: 0x7154, si: 0x3605, version: 0x1048}
+				a := device.Attachment{Kind: firmware.RF, Location: "mock"}
+				id := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048}
 
 				resets, waits := 0, 0
-				if e = recoverSIRefusal(context.Background(), a, id, e, func(context.Context, string) error { resets++; return errors.New("mock reset timeout") }, func(context.Context, attachment, identity) error { waits++; return nil }); e != nil || resets != 1 || waits != 1 {
+				if e = recoverSIRefusal(context.Background(), a, id, e, func(context.Context, string) error { resets++; return errors.New("mock reset timeout") }, func(context.Context, device.Attachment, device.Identity) error { waits++; return nil }); e != nil || resets != 1 || waits != 1 {
 					t.Fatal("no-op return not verified", e, resets, waits)
 				}
 			} else if !tc.allow {

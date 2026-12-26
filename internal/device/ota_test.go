@@ -1,4 +1,4 @@
-package main
+package device
 
 import (
 	"bytes"
@@ -40,7 +40,7 @@ func checkStream(t *testing.T, data []byte, want string) {
 	t.Helper()
 
 	h := sha256.New()
-	for _, r := range reports(data) {
+	for _, r := range Reports(data) {
 		h.Write(r[:])
 	}
 
@@ -81,7 +81,7 @@ func TestFactoryImages(t *testing.T) {
 }
 
 func TestStopOnError(t *testing.T) {
-	stream := reports(make([]byte, 96))
+	stream := Reports(make([]byte, 96))
 	start, data, last, end := stream[0][:], stream[1][:], stream[2][:], stream[3][:]
 	bad := bytes.Clone(data)
 

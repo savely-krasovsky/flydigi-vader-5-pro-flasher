@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
@@ -19,14 +20,14 @@ func TestSISwitchFrame(t *testing.T) {
 	}
 }
 func TestSINormalIdentity(t *testing.T) {
-	a := attachment{kind: firmware.RF, location: "usb port"}
+	a := device.Attachment{Kind: firmware.RF, Location: "usb port"}
 
-	id := identity{main: 0x7154, si: 0x3518, version: 0x1048, crc: 0x1234, uid: [13]byte{0x14, 0x20, 1}}
+	id := device.Identity{Main: 0x7154, SI: 0x3518, Version: 0x1048, CRC: 0x1234, UID: [13]byte{0x14, 0x20, 1}}
 	if err := validateSINormalIdentity(a, id, 0x3605); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, bad := range []identity{{main: 0x7228, si: 0x3518, version: 0x1048}, {main: 0x7154, si: 0x3517, version: 0x1048}, {main: 0x7154, si: 0x3518, version: 0x1024}} {
+	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7154, SI: 0x3518, Version: 0x1024}} {
 		if validateSINormalIdentity(a, bad, 0x3605) == nil {
 			t.Fatal("unverified source accepted")
 		}
@@ -34,42 +35,42 @@ func TestSINormalIdentity(t *testing.T) {
 
 	post := id
 
-	post.si = 0x3605
+	post.SI = 0x3605
 	if err := verifySIReturn(a, a, id, post, 0x3605); err != nil {
 		t.Fatal(err)
 	}
 
-	post.uid[2]++
+	post.UID[2]++
 	if verifySIReturn(a, a, id, post, 0x3605) == nil {
 		t.Fatal("different board accepted")
 	}
 
 	post = id
-	post.si = 0x3605
+	post.SI = 0x3605
 	b := a
 
-	b.location = "other port"
+	b.Location = "other port"
 	if verifySIReturn(a, b, id, post, 0x3605) == nil {
 		t.Fatal("different port accepted")
 	}
 
-	post.crc++
+	post.CRC++
 	if verifySIReturn(a, a, id, post, 0x3605) == nil {
 		t.Fatal("unexpected RF image accepted")
 	}
 }
 
 func TestReverseReturn(t *testing.T) {
-	a := attachment{kind: firmware.RF, location: "original"}
+	a := device.Attachment{Kind: firmware.RF, Location: "original"}
 
-	old := identity{main: 0x7154, si: 0x3605, version: 0x1048, crc: 0x1234}
+	old := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048, CRC: 0x1234}
 	if err := validateSINormalIdentity(a, old, 0x3518); err != nil {
 		t.Fatal(err)
 	}
 
 	post := old
 
-	post.si = 0x3518
+	post.SI = 0x3518
 	if err := verifySIReturn(a, a, old, post, 0x3518); err != nil {
 		t.Fatal(err)
 	}
@@ -78,28 +79,28 @@ func TestReverseReturn(t *testing.T) {
 		t.Fatal("unchanged source accepted")
 	}
 
-	old.main = 0x7228
+	old.Main = 0x7228
 	if validateSINormalIdentity(a, old, 0x3518) == nil {
 		t.Fatal("reverse on new Main accepted")
 	}
 }
 
 func TestSISameVersionSourceIdentity(t *testing.T) {
-	a := attachment{kind: firmware.RF, location: "mock"}
+	a := device.Attachment{Kind: firmware.RF, Location: "mock"}
 
-	id := identity{main: 0x7154, si: 0x3605, version: 0x1048}
+	id := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048}
 	if validateSINormalTransition(a, id, 0x3605, true) != nil || validateSINormalTransition(a, id, 0x3605, false) == nil {
 		t.Fatal("same version must be explicit")
 	}
 
-	id.si = 0x3518
+	id.SI = 0x3518
 	if validateSINormalTransition(a, id, 0x3605, true) == nil || validateSINormalTransition(a, id, 0x3605, false) != nil {
 		t.Fatal("ordinary upgrade must remain separate")
 	}
 
-	id.si = 0x3605
+	id.SI = 0x3605
 
-	id.main = 0x7228
+	id.Main = 0x7228
 	if validateSINormalTransition(a, id, 0x3605, true) == nil {
 		t.Fatal("unvalidated modern Main accepted")
 	}
@@ -125,7 +126,7 @@ func TestSITransition(t *testing.T) {
 		{0x7228, 0x3605, 0x3518, false},
 		{0x7154, 0x3518, 0x3518, false},
 	} {
-		err := checkSITransition(identity{main: tc.main, si: tc.old, version: 0x1048}, siFixtureImage(tc.next))
+		err := checkSITransition(device.Identity{Main: tc.main, SI: tc.old, Version: 0x1048}, siFixtureImage(tc.next))
 		if (err == nil) != tc.ok {
 			t.Errorf("%04x / %04x -> %04x: %v", tc.main, tc.old, tc.next, err)
 		}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
@@ -98,7 +99,7 @@ func verifySIWritten(ctx context.Context, location, targetPath, backupPath, back
 		return err
 	}
 
-	if err = ensureIdle(); err != nil {
+	if err = device.EnsureIdle(); err != nil {
 		return err
 	}
 

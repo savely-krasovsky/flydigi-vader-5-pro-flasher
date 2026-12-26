@@ -5,17 +5,18 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // errNotActivated marks failures before the new image was marked as valid.
 var errNotActivated = errors.New("the new Main image was not activated")
 
-func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, img *firmware.Image, legacy bool) error {
+func (u *updater) programMain(ctx context.Context, s *device.Session, w loaderWaiter, img *firmware.Image, legacy bool) error {
 	ctx, cancel := context.WithTimeout(ctx, loaderTimeout)
 	defer cancel()
 
-	acked, err := requestModeWith(ctx, s.config, 0, legacy, legacy)
+	acked, err := device.RequestMode(ctx, s.Config, 0, legacy, legacy)
 	if err != nil {
 		return fmt.Errorf("%w: Main mode: %w", errNotActivated, err)
 	}
@@ -25,7 +26,7 @@ func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, i
 	}
 
 	// The normal USB device is about to disappear.
-	s.close()
+	s.Close()
 
 	l, err := w.Wait(ctx)
 	if err != nil {

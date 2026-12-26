@@ -7,12 +7,14 @@ import (
 	"time"
 
 	"github.com/telesma-app/hid"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 )
 
 type hidWaiter struct{ location string }
 
-func prepareLoader(a attachment) (loaderWaiter, error) {
-	return hidWaiter{a.location}, nil
+func prepareLoader(a device.Attachment) (loaderWaiter, error) {
+	return hidWaiter{a.Location}, nil
 }
 
 func (hidWaiter) Close() error { return nil }

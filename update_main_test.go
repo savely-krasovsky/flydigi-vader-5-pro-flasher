@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
@@ -84,7 +85,7 @@ func TestUpdateMain(t *testing.T) {
 				}
 
 				closed := false
-				s.close = func() { closed = true }
+				s.Close = func() { closed = true }
 
 				l := new(testkit.Loader)
 				w := &fakeWaiter{l: l, ready: func() bool { return closed }}
@@ -106,14 +107,14 @@ func TestUpdateMain(t *testing.T) {
 
 				u := updater{
 					out:      &log,
-					discover: func() (attachment, error) { return s.attachment, nil },
-					open: func(attachment) (*session, error) {
+					discover: func() (device.Attachment, error) { return s.Attachment, nil },
+					open: func(device.Attachment) (*device.Session, error) {
 						if !closed {
 							return s, nil
 						}
 
 						next, cfg, ota := currentSession(kind)
-						next.close = func() {}
+						next.Close = func() {}
 
 						switch tc.name {
 						case "wrong board":
@@ -128,7 +129,7 @@ func TestUpdateMain(t *testing.T) {
 
 						return next, nil
 					},
-					prepareLoader: func(attachment) (loaderWaiter, error) {
+					prepareLoader: func(device.Attachment) (loaderWaiter, error) {
 						if tc.name == "no access" {
 							return nil, errors.New("denied")
 						}
@@ -192,15 +193,15 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 		}
 
 		s, c, p := sessionWith(firmware.RF, 0x7154, 0x1048, 1)
-		s.location = "USB(1)"
-		a := s.attachment
+		s.Location = "USB(1)"
+		a := s.Attachment
 		_, c2, p2 := sessionWith(firmware.RF, 0x7154, 0x1048, 1)
 		c.Replies = append(c.Replies, c2.Replies...)
 		p.Replies = append(p.Replies, p2.Replies...)
 		// Deliberately no 0x1F reply: 7.1.5.4 switches without an ACK.
 
 		closed := false
-		s.close = func() { closed = true }
+		s.Close = func() { closed = true }
 
 		l := new(testkit.Loader)
 		w := &fakeWaiter{l: l, ready: func() bool { return closed }}
@@ -209,19 +210,19 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 
 		u := updater{
 			out:      &log,
-			discover: func() (attachment, error) { return a, nil },
-			open: func(attachment) (*session, error) {
+			discover: func() (device.Attachment, error) { return a, nil },
+			open: func(device.Attachment) (*device.Session, error) {
 				if !closed {
 					return s, nil
 				}
 
 				next, _, _ := sessionWith(firmware.RF, 0x7228, 0x1048, 0)
-				next.attachment = a
-				next.close = func() {}
+				next.Attachment = a
+				next.Close = func() {}
 
 				return next, nil
 			},
-			prepareLoader: func(attachment) (loaderWaiter, error) { return w, nil },
+			prepareLoader: func(device.Attachment) (loaderWaiter, error) { return w, nil },
 			ensureIdle:    func() error { return nil },
 			confirm:       func(*firmware.Image) error { return nil },
 		}
@@ -267,7 +268,7 @@ func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				cfg := &testkit.Port{Replies: tc.replies}
 				closed := false
-				s := &session{config: cfg, close: func() { closed = true }}
+				s := &device.Session{Config: cfg, Close: func() { closed = true }}
 				l := new(testkit.Loader)
 				w := &fakeWaiter{l: l, ready: func() bool { return closed }}
 

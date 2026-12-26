@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
@@ -17,27 +18,27 @@ func TestMainTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := attachment{kind: firmware.RF}
+	a := device.Attachment{Kind: firmware.RF}
 
-	id := identity{main: 0x7154, version: 0x1026}
+	id := device.Identity{Main: 0x7154, Version: 0x1026}
 	if err := checkTransition(a, id, img); err == nil || !strings.Contains(err.Error(), "update rf") {
 		t.Fatalf("legacy Main with old RF accepted: %v", err)
 	}
 
-	id.version = 0x1048
+	id.Version = 0x1048
 	if err := checkTransition(a, id, img); err != nil {
 		t.Fatal(err)
 	}
 
 	img.Legacy = true
 
-	id.version = 0x1026
+	id.Version = 0x1026
 	if err := checkTransition(a, id, img); err != nil {
 		t.Fatalf("legacy Main image blocked: %v", err)
 	}
 
 	img.Legacy = false
-	if err := checkTransition(attachment{kind: firmware.Dongle}, id, img); err != nil {
+	if err := checkTransition(device.Attachment{Kind: firmware.Dongle}, id, img); err != nil {
 		t.Fatalf("receiver checked as wired Main update: %v", err)
 	}
 }
@@ -69,10 +70,10 @@ func TestUpdate(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				stream := reports(img.Data)
+				stream := device.Reports(img.Data)
 				s, c, p := currentSession(tc.kind)
-				s.location = "USB(1)"
-				a := s.attachment
+				s.Location = "USB(1)"
+				a := s.Attachment
 
 				_, c2, p2 := currentSession(tc.kind)
 				switch tc.name {
@@ -87,11 +88,11 @@ func TestUpdate(t *testing.T) {
 				p.Replies = append(p.Replies, p2.Replies...)
 				p.Replies = append(p.Replies, testkit.Echo(stream, false).Replies...)
 				closed := false
-				s.close = func() {
+				s.Close = func() {
 					closed = true
 
 					if tc.name == "wrong port" {
-						a.location = "USB(2)"
+						a.Location = "USB(2)"
 					}
 				}
 
@@ -100,15 +101,15 @@ func TestUpdate(t *testing.T) {
 				confirmations := 0
 				u := updater{
 					out:      &log,
-					discover: func() (attachment, error) { return a, nil },
-					open: func(attachment) (*session, error) {
+					discover: func() (device.Attachment, error) { return a, nil },
+					open: func(device.Attachment) (*device.Session, error) {
 						if !closed {
 							return s, nil
 						}
 
 						next, cfg, ota := currentSession(tc.kind)
-						next.attachment = a
-						next.close = func() {}
+						next.Attachment = a
+						next.Close = func() {}
 
 						if tc.name == "wrong board" {
 							cfg.Replies[2] = testkit.Reply(4, 0x14, 0x20, 98)
@@ -135,7 +136,7 @@ func TestUpdate(t *testing.T) {
 						}
 
 						if tc.name == "unplugged" {
-							a.otaPath = "different"
+							a.OTAPath = "different"
 						}
 
 						return nil
@@ -175,10 +176,10 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		stream := reports(img.Data)
+		stream := device.Reports(img.Data)
 		s, c, p := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
-		s.location = "USB(1)"
-		a := s.attachment
+		s.Location = "USB(1)"
+		a := s.Attachment
 
 		_, c2, p2 := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
 		c.Replies = append(c.Replies, c2.Replies...)
@@ -186,21 +187,21 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 		p.Replies = append(p.Replies, p2.Replies...)
 		p.Replies = append(p.Replies, testkit.Echo(stream, false).Replies...)
 		closed := false
-		s.close = func() { closed = true }
+		s.Close = func() { closed = true }
 
 		var log bytes.Buffer
 
 		u := updater{
 			out:      &log,
-			discover: func() (attachment, error) { return a, nil },
-			open: func(attachment) (*session, error) {
+			discover: func() (device.Attachment, error) { return a, nil },
+			open: func(device.Attachment) (*device.Session, error) {
 				if !closed {
 					return s, nil
 				}
 
 				next, _, ota := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
-				next.attachment = a
-				next.close = func() {}
+				next.Attachment = a
+				next.Close = func() {}
 
 				le.PutUint32(ota.Replies[0][8:], img.CRC)
 
@@ -235,16 +236,16 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 
 			before, _, _ := sessionWith(firmware.RF, main, 0x1048, mode)
 
-			id, err := probe(t.Context(), before)
+			id, err := device.Probe(t.Context(), before)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			a := before.attachment
+			a := before.Attachment
 			opens := 0
 			u := updater{
-				discover: func() (attachment, error) { return a, nil },
-				open: func(attachment) (*session, error) {
+				discover: func() (device.Attachment, error) { return a, nil },
+				open: func(device.Attachment) (*device.Session, error) {
 					opens++
 					if opens == 2 {
 						if legacy {
@@ -255,7 +256,7 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 					}
 
 					next, _, _ := sessionWith(firmware.RF, main, 0x1048, mode)
-					next.close = func() {}
+					next.Close = func() {}
 
 					return next, nil
 				},
@@ -286,7 +287,7 @@ func TestOldSIOnlyWarns(t *testing.T) {
 		{[2]byte{0xff, 0xff}, false},
 	} {
 		s, cfg, _ := sessionWith(firmware.RF, 0x7228, 0x1048, 0)
-		s.close = func() {}
+		s.Close = func() {}
 		h := cfg.Replies[1]
 		h = h[len(h)-32:]
 		copy(h[19:], tc.si[:])
@@ -296,9 +297,9 @@ func TestOldSIOnlyWarns(t *testing.T) {
 
 		u := updater{
 			out:           &log,
-			discover:      func() (attachment, error) { return s.attachment, nil },
-			open:          func(attachment) (*session, error) { return s, nil },
-			prepareLoader: func(attachment) (loaderWaiter, error) { return new(fakeWaiter), nil },
+			discover:      func() (device.Attachment, error) { return s.Attachment, nil },
+			open:          func(device.Attachment) (*device.Session, error) { return s, nil },
+			prepareLoader: func(device.Attachment) (loaderWaiter, error) { return new(fakeWaiter), nil },
 		}
 
 		if err := u.run(t.Context(), img, false); err != nil {

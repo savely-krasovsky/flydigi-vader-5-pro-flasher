@@ -10,12 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSIRefusalRecovery(t *testing.T) {
-	a := attachment{kind: firmware.RF, location: "original-port"}
-	id := identity{main: 0x7154, si: 0x3605, version: 0x1048, crc: 123, uid: [13]byte{1, 2}}
+	a := device.Attachment{Kind: firmware.RF, Location: "original-port"}
+	id := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048, CRC: 123, UID: [13]byte{1, 2}}
 
 	for _, tc := range []struct {
 		name                                 string
@@ -44,7 +45,7 @@ func TestSIRefusalRecovery(t *testing.T) {
 			err := recoverSIRefusal(ctx, a, id, tc.failure, func(_ context.Context, l string) error {
 				resets++
 
-				if l != a.location {
+				if l != a.Location {
 					t.Fatal("wrong port")
 				}
 
@@ -53,7 +54,7 @@ func TestSIRefusalRecovery(t *testing.T) {
 				}
 
 				return nil
-			}, func(_ context.Context, got attachment, old identity) error {
+			}, func(_ context.Context, got device.Attachment, old device.Identity) error {
 				waits++
 
 				if got != a || old != id {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
@@ -286,7 +287,7 @@ func execute(ctx context.Context, o options) error {
 	if img.Target == firmware.SI {
 		fmt.Printf(", factory SI %s (flash payload CRC)", firmware.FormatVersion(firmware.SIVersion(img)))
 	} else if img.Target != firmware.Main {
-		fmt.Printf(", %d HID reports", len(reports(img.Data)))
+		fmt.Printf(", %d HID reports", len(device.Reports(img.Data)))
 	}
 
 	fmt.Printf("\nSHA-256: %x\n", img.Digest)

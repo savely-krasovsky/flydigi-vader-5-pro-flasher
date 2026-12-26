@@ -1,4 +1,4 @@
-package main
+package device
 
 import (
 	"bytes"
@@ -28,7 +28,7 @@ func blockCRC(p []byte) uint16 {
 	return crc
 }
 
-func reports(b []byte) []report {
+func Reports(b []byte) []report {
 	n := (len(b) + 15) / 16
 	out := make([]report, 0, 2+(n+2)/3)
 	out = append(out, report{5, 2, 2, 0, 1, 0xff})
@@ -66,7 +66,7 @@ type port interface {
 	Write(context.Context, []byte) (int, error)
 }
 
-func write(ctx context.Context, d port, b []byte) error {
+func Write(ctx context.Context, d port, b []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ var statusText = map[byte]string{
 // the device may already have accepted it. END may be echoed before status.
 func exchange(ctx context.Context, d port, p report, end bool) error {
 	tx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	err := write(tx, d, p[:])
+	err := Write(tx, d, p[:])
 
 	cancel()
 

@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"errors"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 )
 
 func probeSILoader(_ context.Context, _ string) error {
@@ -31,10 +33,10 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 	return resetSIOpenLoader(ctx, location)
 }
 
-func enterSIPlatform(_ context.Context, _ *session) error {
+func enterSIPlatform(_ context.Context, _ *device.Session) error {
 	return errors.New("native SI mode entry not supported on this OS")
 }
 
-func enterSIPlatformWith(_ context.Context, _ *session, _ func(context.Context, *session) error) error {
+func enterSIPlatformWith(_ context.Context, _ *device.Session, _ func(context.Context, *device.Session) error) error {
 	return errors.New("native SI mode entry not supported on this OS")
 }

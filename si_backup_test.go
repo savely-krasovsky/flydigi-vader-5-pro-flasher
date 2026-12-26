@@ -11,18 +11,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSIBackupEntryFrame(t *testing.T) {
-	old := identity{main: 0x7154, si: 0x3605, version: 0x1048}
+	old := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048}
 
 	frame, err := siBackupEntryFrame(old)
 	if err != nil || !bytes.Equal(frame, siSwitchFrame()) {
 		t.Fatal("legacy frame changed", err, frame)
 	}
 
-	modern := identity{main: 0x7228, si: 0x3605, version: 0x1048}
+	modern := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048}
 	frame, err = siBackupEntryFrame(modern)
 	want := make([]byte, 33)
 	copy(want, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2})
@@ -32,20 +33,20 @@ func TestSIBackupEntryFrame(t *testing.T) {
 		t.Fatalf("GPA6 frame got %x want %x error %v", frame, want, err)
 	}
 
-	for _, bad := range []identity{{main: 0x7228, si: 0x3518, version: 0x1048}, {main: 0x7154, si: 0x3517, version: 0x1048}, {main: 0x7228, si: 0x3605, version: 0x1024}, {main: 0x7229, si: 0x3605, version: 0x1048}} {
+	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7228, SI: 0x3605, Version: 0x1024}, {Main: 0x7229, SI: 0x3605, Version: 0x1048}} {
 		if _, err := siBackupEntryFrame(bad); err == nil {
 			t.Fatal("unsupported identity accepted", bad)
 		}
 	}
 
-	a := attachment{kind: firmware.RF, location: "port"}
+	a := device.Attachment{Kind: firmware.RF, Location: "port"}
 
-	id := identity{main: 0x7228, si: 0x3605, version: 0x1048, crc: 123, uid: [13]byte{1, 2, 3}}
+	id := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048, CRC: 123, UID: [13]byte{1, 2, 3}}
 	if err := verifySIBackupReturn(a, a, id, id); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, altered := range []identity{{main: 0x7154}, {si: 0x3518}, {version: 0x1047}, {crc: 124}, {uid: [13]byte{4}}} {
+	for _, altered := range []device.Identity{{Main: 0x7154}, {SI: 0x3518}, {Version: 0x1047}, {CRC: 124}, {UID: [13]byte{4}}} {
 		if verifySIBackupReturn(a, a, id, altered) == nil {
 			t.Fatal("changed normal identity accepted")
 		}
@@ -53,14 +54,14 @@ func TestSIBackupEntryFrame(t *testing.T) {
 
 	b := a
 
-	b.location = "different"
+	b.Location = "different"
 	if verifySIBackupReturn(a, b, id, id) == nil {
 		t.Fatal("changed port accepted")
 	}
 
 	b = a
 
-	b.kind = firmware.Dongle
+	b.Kind = firmware.Dongle
 	if validateSIBackupIdentity(b, id) == nil {
 		t.Fatal("receiver accepted")
 	}
@@ -213,17 +214,19 @@ func TestSIBackupTransaction(t *testing.T) {
 
 				return nil
 			}
-			a := attachment{kind: firmware.RF, location: "verified"}
-			id := identity{main: 0x7228, si: 0x3605, version: 0x1048}
+			a := device.Attachment{Kind: firmware.RF, Location: "verified"}
+			id := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048}
 			data := bytes.Repeat([]byte{0x43}, siPhysicalFlashSize)
-			ops := siBackupOps{idle: func() error { return step("idle") }, lock: func() (func(), error) { return func() { _ = step("unlock") }, step("lock") }, discover: func() (attachment, error) { return a, step("discover") }, open: func(attachment) (*session, error) { return &session{close: func() {}}, step("open") }, probe: func(context.Context, *session) (identity, error) { return id, step("probe") }, enter: func(_ context.Context, _ *session, i identity) error {
+			ops := siBackupOps{idle: func() error { return step("idle") }, lock: func() (func(), error) { return func() { _ = step("unlock") }, step("lock") }, discover: func() (device.Attachment, error) { return a, step("discover") }, open: func(device.Attachment) (*device.Session, error) {
+				return &device.Session{Close: func() {}}, step("open")
+			}, probe: func(context.Context, *device.Session) (device.Identity, error) { return id, step("probe") }, enter: func(_ context.Context, _ *device.Session, i device.Identity) error {
 				if i != id {
 					t.Fatal("wrong identity")
 				}
 
 				return step("enter")
 			}, read: func(_ context.Context, l string, _ []byte) ([]byte, error) {
-				if l != a.location {
+				if l != a.Location {
 					t.Fatal("wrong port")
 				}
 
@@ -239,7 +242,7 @@ func TestSIBackupTransaction(t *testing.T) {
 
 				return step("save")
 			}, reset: func(_ context.Context, l string) error {
-				if l != a.location {
+				if l != a.Location {
 					t.Fatal("wrong port")
 				}
 
@@ -250,7 +253,7 @@ func TestSIBackupTransaction(t *testing.T) {
 				}
 
 				return nil
-			}, wait: func(_ context.Context, b attachment, i identity) error {
+			}, wait: func(_ context.Context, b device.Attachment, i device.Identity) error {
 				if b != a || i != id {
 					t.Fatal("wrong normal identity")
 				}

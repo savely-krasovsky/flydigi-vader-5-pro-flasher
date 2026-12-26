@@ -1,4 +1,4 @@
-package main
+package device
 
 import (
 	"errors"
@@ -66,8 +66,8 @@ func singleDevice(infos []hid.DeviceInfo) (string, error) {
 	return location, nil
 }
 
-func pair(location string, infos []hid.DeviceInfo) (attachment, error) {
-	a := attachment{location: location}
+func pair(location string, infos []hid.DeviceInfo) (Attachment, error) {
+	a := Attachment{Location: location}
 
 	for _, h := range infos {
 		if !relevant(&h) {
@@ -86,51 +86,51 @@ func pair(location string, infos []hid.DeviceInfo) (attachment, error) {
 
 			a.configPath = h.Path
 		case 0xffef, 0xffee:
-			if h.Usage != 0 || a.otaPath != "" {
+			if h.Usage != 0 || a.OTAPath != "" {
 				return a, errors.New("unexpected or duplicate OTA interface")
 			}
 
-			a.kind = firmware.RF
+			a.Kind = firmware.RF
 			if h.UsagePage == 0xffee {
-				a.kind = firmware.Dongle
+				a.Kind = firmware.Dongle
 			}
 
-			a.otaPath = h.Path
+			a.OTAPath = h.Path
 		}
 	}
 
-	if a.configPath == "" || a.otaPath == "" || a.configPath == a.otaPath {
+	if a.configPath == "" || a.OTAPath == "" || a.configPath == a.OTAPath {
 		return a, errors.New("expected one FFA0 interface and one distinct FFEF or FFEE interface")
 	}
 
 	return a, nil
 }
 
-func discover() (attachment, error) {
+func Discover() (Attachment, error) {
 	infos, err := enumerate()
 	if err != nil {
-		return attachment{}, err
+		return Attachment{}, err
 	}
 
 	location, err := singleDevice(infos)
 	if err != nil {
-		return attachment{}, err
+		return Attachment{}, err
 	}
 
 	if err := usb.CheckIdentity(location); err != nil {
-		return attachment{}, err
+		return Attachment{}, err
 	}
 
 	return pair(location, infos)
 }
 
-func openDevice(a attachment) (*session, error) {
+func Open(a Attachment) (*Session, error) {
 	cfg, err := usb.OpenHID(a.configPath, 3*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("open FFA0: %w", err)
 	}
 
-	ota, err := usb.OpenHID(a.otaPath, 21*time.Second)
+	ota, err := usb.OpenHID(a.OTAPath, 21*time.Second)
 	if err != nil {
 		cfg.Close()
 		return nil, fmt.Errorf("open OTA: %w", err)
@@ -141,7 +141,7 @@ func openDevice(a attachment) (*session, error) {
 		cfg.Close()
 	})
 
-	return &session{a, cfg, ota, closeBoth}, nil
+	return &Session{a, cfg, ota, closeBoth}, nil
 }
 
 // Programs known to talk to the controller, without the Windows extension.
@@ -151,7 +151,7 @@ func conflicts(process string) bool {
 	return slices.Contains(conflicting, strings.TrimSuffix(strings.ToLower(process), ".exe"))
 }
 
-func ensureIdle() error {
+func EnsureIdle() error {
 	names, err := usb.Processes()
 	if err != nil {
 		return fmt.Errorf("list processes: %w", err)
