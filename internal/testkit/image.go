@@ -1,4 +1,4 @@
-package main
+package testkit
 
 import (
 	"encoding/binary"
@@ -35,8 +35,8 @@ func kitLoaderDescriptor() []byte {
 	return append(b, 0xc0)
 }
 
-// telinkImage is an rf or dongle image. It is synthetic, never bootable.
-func telinkImage(kind string, n int) []byte {
+// TelinkImage is an rf or dongle image. It is synthetic, never bootable.
+func TelinkImage(kind string, n int) []byte {
 	b := make([]byte, n)
 	copy(b[6:], "\x5d\x02KNLT")
 	binary.LittleEndian.PutUint32(b[12:], 0x00880010)
@@ -50,18 +50,18 @@ func telinkImage(kind string, n int) []byte {
 		b[121] = 0xee
 	}
 
-	sealTelink(b)
+	SealTelink(b)
 
 	return b
 }
 
-// sealTelink updates the CRC after a change.
-func sealTelink(b []byte) {
+// SealTelink updates the CRC after a change.
+func SealTelink(b []byte) {
 	binary.LittleEndian.PutUint32(b[len(b)-4:], ^crc32.ChecksumIEEE(b[:len(b)-4]))
 }
 
-// mainImage is a Main image. It is synthetic, never bootable.
-func mainImage(n int) []byte {
+// MainImage is a Main image. It is synthetic, never bootable.
+func MainImage(n int) []byte {
 	b := make([]byte, n)
 	for i := range b {
 		b[i] = byte(i*37 + 11)
@@ -78,8 +78,8 @@ func mainImage(n int) []byte {
 	return b
 }
 
-// siDigest is the SHA-256 of a factory SI container.
-func siDigest(version uint16) [32]byte {
+// SIDigest is the SHA-256 of a factory SI container.
+func SIDigest(version uint16) [32]byte {
 	b, err := hex.DecodeString(map[uint16]string{
 		0x3518: "b9463b4cd73bd364144fb98997816bb52f134b8da03df2115d47f106de910005",
 		0x3605: "4634d9594dbea7ed1bd981a791489e8c4352279842f86e84f60c336662eccb53",

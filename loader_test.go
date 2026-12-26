@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestFactoryMain(t *testing.T) {
@@ -27,12 +29,12 @@ func TestFactoryMain(t *testing.T) {
 		t.Fatal("wrong factory image")
 	}
 
-	l := new(fakeLoader)
+	l := new(testkit.Loader)
 	if err := stage(t.Context(), l, img, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := activate(t.Context(), l, img); err != nil || !bytes.Equal(l.slot, img.data) {
+	if err := activate(t.Context(), l, img); err != nil || !bytes.Equal(l.Slot, img.data) {
 		t.Fatal("wrong image in the spare slot", err)
 	}
 }
@@ -45,7 +47,7 @@ func TestLoaderReports(t *testing.T) {
 	}
 
 	img := &image{target: mainChip, data: data, crc: 0x4efbe39e}
-	l := new(fakeLoader)
+	l := new(testkit.Loader)
 
 	if err := stage(t.Context(), l, img, io.Discard); err != nil {
 		t.Fatal(err)
@@ -63,13 +65,13 @@ func TestLoaderReports(t *testing.T) {
 		{1, 0, 0, 0, 0, 0, 0, 0, 0},
 		{3, 0xa5, 0xa5, 0xa5, 0xa5, 0x9e, 0xe3, 0xfb, 0x4e, 61, 0, 0, 0},
 	}
-	if len(l.writes) != len(want) || !bytes.Equal(l.reads, []byte{2, 2, 3}) {
-		t.Fatalf("%x, %x", l.writes, l.reads)
+	if len(l.Writes) != len(want) || !bytes.Equal(l.Reads, []byte{2, 2, 3}) {
+		t.Fatalf("%x, %x", l.Writes, l.Reads)
 	}
 
 	for i := range want {
-		if !bytes.Equal(l.writes[i], want[i]) {
-			t.Errorf("report %d: %x", i, l.writes[i])
+		if !bytes.Equal(l.Writes[i], want[i]) {
+			t.Errorf("report %d: %x", i, l.Writes[i])
 		}
 	}
 }
@@ -87,11 +89,11 @@ func TestActivationPause(t *testing.T) {
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			img := &image{target: mainChip, data: []byte{1, 2, 3, 4}}
-			l := &fakeLoader{erase: tc.erase}
+			l := &testkit.Loader{Erase: tc.erase}
 
 			err := activate(t.Context(), l, img)
-			if (err == nil) != tc.ok || len(l.reads) != tc.reads {
-				t.Errorf("erase %v: %v after %d reads", tc.erase, err, len(l.reads))
+			if (err == nil) != tc.ok || len(l.Reads) != tc.reads {
+				t.Errorf("erase %v: %v after %d reads", tc.erase, err, len(l.Reads))
 			}
 		})
 	}
@@ -99,7 +101,7 @@ func TestActivationPause(t *testing.T) {
 
 // After the deadline the firmware may restart at any moment.
 func TestNoActivationAfterDeadline(t *testing.T) {
-	img, err := parseImage(mainImage(2000))
+	img, err := parseImage(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +109,7 @@ func TestNoActivationAfterDeadline(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if err := stage(ctx, new(fakeLoader), img, io.Discard); !errors.Is(err, context.Canceled) {
+	if err := stage(ctx, new(testkit.Loader), img, io.Discard); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

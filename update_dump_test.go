@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestDump(t *testing.T) {
@@ -29,15 +31,15 @@ func TestDump(t *testing.T) {
 
 				s, c, _ := currentSession(kind)
 				if tc.name == "rejected" {
-					c.replies = append(c.replies, reply(0x1f, 1))
+					c.Replies = append(c.Replies, testkit.Reply(0x1f, 1))
 				} else {
-					c.replies = append(c.replies, reply(0x1f))
+					c.Replies = append(c.Replies, testkit.Reply(0x1f))
 				}
 
 				closed := false
 				s.close = func() { closed = true }
 
-				f := newFlash()
+				f := testkit.NewFlash()
 				w := &fakeDumpWaiter{l: f, ready: func() bool { return closed }}
 
 				if tc.name == "no loader" {
@@ -76,12 +78,12 @@ func TestDump(t *testing.T) {
 				}
 
 				got, rerr := os.ReadFile(path)
-				if err != nil || rerr != nil || !bytes.Equal(got, f.mem[:0x5000]) {
+				if err != nil || rerr != nil || !bytes.Equal(got, f.Mem[:0x5000]) {
 					t.Fatalf("%d bytes, %v, %v\n%s", len(got), err, rerr, &log)
 				}
 
-				if f.resets != 1 || strings.Contains(log.String(), "did not take") {
-					t.Errorf("%d resets, log: %s", f.resets, &log)
+				if f.Resets != 1 || strings.Contains(log.String(), "did not take") {
+					t.Errorf("%d resets, log: %s", f.Resets, &log)
 				}
 
 				if !strings.Contains(log.String(), "Nothing was written") || !strings.Contains(log.String(), "SHA-256") {
@@ -110,7 +112,7 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 				closed := false
 				s.close = func() { closed = true }
 
-				f := newFlash()
+				f := testkit.NewFlash()
 				w := &fakeDumpWaiter{l: f, ready: func() bool { return closed }}
 
 				path := filepath.Join(t.TempDir(), "boot.bin")
@@ -132,15 +134,15 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 
 				if tc.ok {
 					got, rerr := os.ReadFile(path)
-					if rerr != nil || !bytes.Equal(got, f.mem[:0x5000]) {
+					if rerr != nil || !bytes.Equal(got, f.Mem[:0x5000]) {
 						t.Fatalf("%d bytes, %v", len(got), rerr)
 					}
 
-					if !closed || !w.closed || f.resets != 1 {
+					if !closed || !w.closed || f.Resets != 1 {
 						t.Fatal("legacy dump did not complete through the loader")
 					}
-				} else if len(c.writes) != 3 || len(w.l.(*fakeFlash).sets) != 0 {
-					t.Fatalf("modern no-ack dump reached loader: writes=%d", len(c.writes))
+				} else if len(c.Writes) != 3 || len(w.l.(*testkit.Flash).Sets) != 0 {
+					t.Fatalf("modern no-ack dump reached loader: writes=%d", len(c.Writes))
 				}
 
 				if tc.mention != "" && !strings.Contains(log.String()+fmt.Sprint(err), tc.mention) {

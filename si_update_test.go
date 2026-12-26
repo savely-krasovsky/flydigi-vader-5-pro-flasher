@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestSISwitchFrame(t *testing.T) {
@@ -11,7 +13,7 @@ func TestSISwitchFrame(t *testing.T) {
 	want := make([]byte, 33)
 	copy(want, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2, 0x24})
 
-	if !bytes.Equal(b, want) || checksum(b[3:6]) != b[6] {
+	if !bytes.Equal(b, want) || testkit.Checksum(b[3:6]) != b[6] {
 		t.Fatalf("legacy SI SwitchUsb frame incorrect: %x", b)
 	}
 }
@@ -103,7 +105,7 @@ func TestSISameVersionSourceIdentity(t *testing.T) {
 }
 
 func siFixtureImage(want uint16) *image {
-	return &image{target: siChip, digest: siDigest(want)}
+	return &image{target: siChip, digest: testkit.SIDigest(want)}
 }
 
 func TestSITransition(t *testing.T) {

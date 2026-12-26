@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestProbeOnlyQueriesInformation(t *testing.T) {
@@ -21,9 +23,9 @@ func TestProbeOnlyQueriesInformation(t *testing.T) {
 		}
 
 		info := report{5, 1}
-		if len(cfg.writes) != 2 || !bytes.Equal(cfg.writes[0], configRequest(1, 2, 0, 3)) ||
-			!bytes.Equal(cfg.writes[1], configRequest(4, 2, 0, 6)) ||
-			len(ota.writes) != 1 || !bytes.Equal(ota.writes[0], info[:]) {
+		if len(cfg.Writes) != 2 || !bytes.Equal(cfg.Writes[0], testkit.ConfigRequest(1, 2, 0, 3)) ||
+			!bytes.Equal(cfg.Writes[1], testkit.ConfigRequest(4, 2, 0, 6)) ||
+			len(ota.Writes) != 1 || !bytes.Equal(ota.Writes[0], info[:]) {
 			t.Fatal("unexpected device command")
 		}
 	}
@@ -87,9 +89,9 @@ func TestProbeDongleChecksumStrict(t *testing.T) {
 	// The old receiver's version is 0x04 0x67. A checksum that omits those
 	// substituted version bytes differs by their sum; any other difference fails.
 	s, cfg, _ := probeFixture(dongle, 0x7154, 0x0467, 2)
-	h := cfg.replies[1][1:]
-	h[31] = checksum(h[2:31]) - (0x04 + 0x67) - 1
-	cfg.replies[1] = append([]byte{0}, h...)
+	h := cfg.Replies[1][1:]
+	h[31] = testkit.Checksum(h[2:31]) - (0x04 + 0x67) - 1
+	cfg.Replies[1] = append([]byte{0}, h...)
 
 	if _, err := probe(t.Context(), s); err == nil {
 		t.Fatal("accepted a receiver reply with an invalid checksum")
@@ -97,12 +99,12 @@ func TestProbeDongleChecksumStrict(t *testing.T) {
 }
 
 func TestProbeRejectsWrongDevice(t *testing.T) {
-	for name, edit := range map[string]func(*session, *fakePort, *fakePort){
-		"transport": func(s *session, _, _ *fakePort) { s.kind = rf },
-		"type":      func(_ *session, c, _ *fakePort) { c.replies[1] = reply(1, 129, 1) },
-		"checksum":  func(_ *session, c, _ *fakePort) { c.replies[1][32] ^= 1 },
-		"uid":       func(_ *session, c, _ *fakePort) { c.replies[2] = reply(4, 0x14, 0x20) },
-		"vendor":    func(_ *session, _, p *fakePort) { p.replies[0][4] = 0 },
+	for name, edit := range map[string]func(*session, *testkit.Port, *testkit.Port){
+		"transport": func(s *session, _, _ *testkit.Port) { s.kind = rf },
+		"type":      func(_ *session, c, _ *testkit.Port) { c.Replies[1] = testkit.Reply(1, 129, 1) },
+		"checksum":  func(_ *session, c, _ *testkit.Port) { c.Replies[1][32] ^= 1 },
+		"uid":       func(_ *session, c, _ *testkit.Port) { c.Replies[2] = testkit.Reply(4, 0x14, 0x20) },
+		"vendor":    func(_ *session, _, p *testkit.Port) { p.Replies[0][4] = 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, c, p := probeSession(dongle)
@@ -117,7 +119,7 @@ func TestProbeRejectsWrongDevice(t *testing.T) {
 
 func TestTargetProtocol(t *testing.T) {
 	for _, kind := range []target{rf, dongle} {
-		img, err := parseImage(telinkImage(string(kind), 516))
+		img, err := parseImage(testkit.TelinkImage(string(kind), 516))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,27 +127,27 @@ func TestTargetProtocol(t *testing.T) {
 		stream := reports(img.data)
 
 		for _, endEcho := range []bool{true, false} {
-			cfg := &fakePort{replies: [][]byte{reply(0x1f, 0)}}
-			ota := echo(stream, endEcho)
+			cfg := &testkit.Port{Replies: [][]byte{testkit.Reply(0x1f, 0)}}
+			ota := testkit.Echo(stream, endEcho)
 
 			s := session{attachment: attachment{kind: kind}, config: cfg, ota: ota}
 			if err := s.program(t.Context(), img, io.Discard, false); err != nil {
 				t.Fatal(err)
 			}
 
-			if kind == rf && (len(cfg.writes) != 1 || !bytes.Equal(cfg.writes[0], configRequest(0x1f, 3, 1, 0x23))) {
+			if kind == rf && (len(cfg.Writes) != 1 || !bytes.Equal(cfg.Writes[0], testkit.ConfigRequest(0x1f, 3, 1, 0x23))) {
 				t.Fatal("expected exactly one RF request")
 			}
 
-			if kind == dongle && len(cfg.writes) != 0 {
+			if kind == dongle && len(cfg.Writes) != 0 {
 				t.Fatal("unexpected controller mode request")
 			}
 
-			if len(ota.writes) != len(stream) || len(ota.replies) != 0 {
+			if len(ota.Writes) != len(stream) || len(ota.Replies) != 0 {
 				t.Fatal("incomplete transfer")
 			}
 
-			for i, w := range ota.writes {
+			for i, w := range ota.Writes {
 				if !bytes.Equal(w, stream[i][:]) {
 					t.Fatalf("wrong report %d", i)
 				}
@@ -155,37 +157,37 @@ func TestTargetProtocol(t *testing.T) {
 }
 
 func TestNoStartOnRejectedMode(t *testing.T) {
-	img, err := parseImage(telinkImage(string(rf), 516))
+	img, err := parseImage(testkit.TelinkImage(string(rf), 516))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, r := range [][][]byte{nil, {reply(0x1f, 1)}, {reply(0x1f, 2)}, {reply(0x1f, 0, 1)}} {
-		c, p := &fakePort{replies: r}, new(fakePort)
+	for _, r := range [][][]byte{nil, {testkit.Reply(0x1f, 1)}, {testkit.Reply(0x1f, 2)}, {testkit.Reply(0x1f, 0, 1)}} {
+		c, p := &testkit.Port{Replies: r}, new(testkit.Port)
 
 		s := session{attachment: attachment{kind: rf}, config: c, ota: p}
-		if s.program(t.Context(), img, io.Discard, false) == nil || len(c.writes) != 1 || len(p.writes) > 0 {
+		if s.program(t.Context(), img, io.Discard, false) == nil || len(c.Writes) != 1 || len(p.Writes) > 0 {
 			t.Fatal("RF mode rejection was not terminal")
 		}
 	}
 
 	s, c, p := probeSession(dongle)
-	if s.program(t.Context(), img, io.Discard, false) == nil || len(c.writes)+len(p.writes) != 0 {
+	if s.program(t.Context(), img, io.Discard, false) == nil || len(c.Writes)+len(p.Writes) != 0 {
 		t.Fatal("RF image sent to receiver")
 	}
 }
 
 func TestRequestModeAckFormats(t *testing.T) {
-	badChecksum := legacyModeEcho(1)
+	badChecksum := testkit.LegacyModeEcho(1)
 	badChecksum[31] ^= 1
 
-	wrongLength := legacyModeEcho(1)
+	wrongLength := testkit.LegacyModeEcho(1)
 	wrongLength[3] = 4
-	wrongLength[31] = checksum(wrongLength[2:31])
+	wrongLength[31] = testkit.Checksum(wrongLength[2:31])
 
-	extraPayload := legacyModeEcho(1)
+	extraPayload := testkit.LegacyModeEcho(1)
 	extraPayload[5] = 1
-	extraPayload[31] = checksum(extraPayload[2:31])
+	extraPayload[31] = testkit.Checksum(extraPayload[2:31])
 
 	for _, tc := range []struct {
 		name         string
@@ -196,18 +198,18 @@ func TestRequestModeAckFormats(t *testing.T) {
 		acked        bool
 		failure      string
 	}{
-		{"modern success", 1, reply(0x1f, 0), false, false, true, ""},
-		{"modern rejection", 1, reply(0x1f, 1), false, false, false, "rejected (status 1)"},
-		{"legacy RF echo", 1, legacyModeEcho(1), true, false, true, ""},
-		{"legacy Main echo", 0, legacyModeEcho(0), true, true, true, ""},
-		{"modern rejects echo", 1, legacyModeEcho(1), false, false, false, "invalid response"},
-		{"wrong echo component", 1, legacyModeEcho(0), true, false, false, "invalid response"},
+		{"modern success", 1, testkit.Reply(0x1f, 0), false, false, true, ""},
+		{"modern rejection", 1, testkit.Reply(0x1f, 1), false, false, false, "rejected (status 1)"},
+		{"legacy RF echo", 1, testkit.LegacyModeEcho(1), true, false, true, ""},
+		{"legacy Main echo", 0, testkit.LegacyModeEcho(0), true, true, true, ""},
+		{"modern rejects echo", 1, testkit.LegacyModeEcho(1), false, false, false, "invalid response"},
+		{"wrong echo component", 1, testkit.LegacyModeEcho(0), true, false, false, "invalid response"},
 		{"wrong echo length", 1, wrongLength, true, false, false, "invalid response"},
 		{"extra echo payload", 1, extraPayload, true, false, false, "invalid response"},
 		{"echo bad checksum", 1, badChecksum, true, false, false, "invalid response"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &fakePort{replies: [][]byte{tc.reply}}
+			d := &testkit.Port{Replies: [][]byte{tc.reply}}
 			acked, err := requestModeWith(t.Context(), d, tc.component, tc.legacy, tc.allowMissing)
 
 			if tc.failure == "" {
@@ -226,13 +228,13 @@ func TestRequestModeAckFormats(t *testing.T) {
 }
 
 func TestLegacyRFEchoAck(t *testing.T) {
-	img, err := parseImage(telinkImage(string(rf), 516))
+	img, err := parseImage(testkit.TelinkImage(string(rf), 516))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	stream := reports(img.data)
-	bad := legacyModeEcho(1)
+	bad := testkit.LegacyModeEcho(1)
 	bad[31] ^= 1
 
 	for _, tc := range []struct {
@@ -241,20 +243,20 @@ func TestLegacyRFEchoAck(t *testing.T) {
 		reply  []byte
 		ok     bool
 	}{
-		{"legacy echo", true, legacyModeEcho(1), true},
-		{"modern rejects echo", false, legacyModeEcho(1), false},
-		{"wrong echo component", true, legacyModeEcho(0), false},
+		{"legacy echo", true, testkit.LegacyModeEcho(1), true},
+		{"modern rejects echo", false, testkit.LegacyModeEcho(1), false},
+		{"wrong echo component", true, testkit.LegacyModeEcho(0), false},
 		{"echo bad checksum", true, bad, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &fakePort{replies: [][]byte{tc.reply}}
-			ota := echo(stream, false)
+			cfg := &testkit.Port{Replies: [][]byte{tc.reply}}
+			ota := testkit.Echo(stream, false)
 			s := session{attachment: attachment{kind: rf}, config: cfg, ota: ota}
 
 			err := s.program(t.Context(), img, io.Discard, tc.legacy)
 			if !tc.ok {
-				if err == nil || len(ota.writes) != 0 {
-					t.Fatalf("err=%v, transfers=%d", err, len(ota.writes))
+				if err == nil || len(ota.Writes) != 0 {
+					t.Fatalf("err=%v, transfers=%d", err, len(ota.Writes))
 				}
 
 				return
@@ -264,12 +266,12 @@ func TestLegacyRFEchoAck(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if len(cfg.writes) != 1 || !bytes.Equal(cfg.writes[0], configRequest(0x1f, 3, 1, 0x23)) {
+			if len(cfg.Writes) != 1 || !bytes.Equal(cfg.Writes[0], testkit.ConfigRequest(0x1f, 3, 1, 0x23)) {
 				t.Fatal("unexpected RF mode request")
 			}
 
-			if len(ota.writes) != len(stream) {
-				t.Fatalf("transferred %d of %d reports", len(ota.writes), len(stream))
+			if len(ota.Writes) != len(stream) {
+				t.Fatalf("transferred %d of %d reports", len(ota.Writes), len(stream))
 			}
 		})
 	}
@@ -283,7 +285,7 @@ func TestLegacyReceiverInfoChecksum(t *testing.T) {
 		}
 
 		s, cfg, _ := probeFixture(dongle, main, 0x0467, mode)
-		h := cfg.replies[1][1:]
+		h := cfg.Replies[1][1:]
 		h[31] -= h[17] + h[18]
 
 		if id, err := probe(t.Context(), s); err != nil || id.version != 0x0467 {
@@ -294,7 +296,7 @@ func TestLegacyReceiverInfoChecksum(t *testing.T) {
 	for _, kind := range []target{rf, dongle} {
 		for _, change := range []string{"mode", "version", "extra"} {
 			s, cfg, _ := probeFixture(kind, 0x7228, 0x0467, 1)
-			h := cfg.replies[1][1:]
+			h := cfg.Replies[1][1:]
 			h[31] -= h[17] + h[18]
 
 			switch change {
@@ -313,12 +315,12 @@ func TestLegacyReceiverInfoChecksum(t *testing.T) {
 	}
 }
 
-func probeSession(kind target) (*session, *fakePort, *fakePort) {
+func probeSession(kind target) (*session, *testkit.Port, *testkit.Port) {
 	return probeFixture(kind, 0x7228, map[target]uint16{rf: 0x1048, dongle: 0x0485}[kind], map[target]byte{rf: 0, dongle: 1}[kind])
 }
 
-func probeFixture(kind target, main, version uint16, mode byte) (*session, *fakePort, *fakePort) {
-	cfg, ota := probePorts(string(kind), main, version, mode)
+func probeFixture(kind target, main, version uint16, mode byte) (*session, *testkit.Port, *testkit.Port) {
+	cfg, ota := testkit.ProbePorts(string(kind), main, version, mode)
 
 	return &session{attachment: attachment{kind: kind}, config: cfg, ota: ota}, cfg, ota
 }

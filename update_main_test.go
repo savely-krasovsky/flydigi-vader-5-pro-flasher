@@ -8,10 +8,12 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 type fakeWaiter struct {
-	l      *fakeLoader
+	l      *testkit.Loader
 	err    error
 	ready  func() bool
 	closed bool
@@ -59,7 +61,7 @@ func TestUpdateMain(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				img, err := parseImage(mainImage(2000))
+				img, err := parseImage(testkit.MainImage(2000))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -71,32 +73,32 @@ func TestUpdateMain(t *testing.T) {
 
 				s, c, p := currentSession(kind)
 				_, c2, p2 := currentSession(kind)
-				c.replies = append(c.replies, c2.replies...)
-				p.replies = append(p.replies, p2.replies...)
+				c.Replies = append(c.Replies, c2.Replies...)
+				p.Replies = append(p.Replies, p2.Replies...)
 
 				if tc.name == "rejected" {
-					c.replies = append(c.replies, reply(0x1f, 1))
+					c.Replies = append(c.Replies, testkit.Reply(0x1f, 1))
 				} else {
-					c.replies = append(c.replies, reply(0x1f))
+					c.Replies = append(c.Replies, testkit.Reply(0x1f))
 				}
 
 				closed := false
 				s.close = func() { closed = true }
 
-				l := new(fakeLoader)
+				l := new(testkit.Loader)
 				w := &fakeWaiter{l: l, ready: func() bool { return closed }}
 
 				switch tc.name {
 				case "no loader":
 					w.err = errors.New("absent")
 				case "unplugged":
-					l.failAt = 10
+					l.FailAt = 10
 				case "bad flash":
-					l.corrupt = 1990
+					l.Corrupt = 1990
 				case "bad flag":
-					l.badFlag = true
+					l.BadFlag = true
 				case "reset error":
-					l.resetErr = errors.New("disconnected")
+					l.ResetErr = errors.New("disconnected")
 				}
 
 				var log bytes.Buffer
@@ -114,13 +116,13 @@ func TestUpdateMain(t *testing.T) {
 
 						switch tc.name {
 						case "wrong board":
-							cfg.replies[2] = reply(4, 0x14, 0x20, 98)
+							cfg.Replies[2] = testkit.Reply(4, 0x14, 0x20, 98)
 						case "radio changed":
-							ota.replies[0][8]++
+							ota.Replies[0][8]++
 						case "success":
-							h := cfg.replies[1][1:]
+							h := cfg.Replies[1][1:]
 							h[16] = 0x29
-							h[31] = checksum(h[2:31])
+							h[31] = testkit.Checksum(h[2:31])
 						}
 
 						return next, nil
@@ -148,28 +150,28 @@ func TestUpdateMain(t *testing.T) {
 				}
 
 				if tc.name == "receiver" {
-					if closed || len(c.writes)+len(p.writes)+len(l.writes) != 0 {
+					if closed || len(c.Writes)+len(p.Writes)+len(l.Writes) != 0 {
 						t.Fatal("receiver was accessed")
 					}
 
 					return
 				}
 
-				request := configRequest(0x1f, 3, 0, 0x22)
-				if bytes.Equal(c.writes[len(c.writes)-1], request) != tc.mode {
-					t.Fatalf("last command %x", c.writes[len(c.writes)-1])
+				request := testkit.ConfigRequest(0x1f, 3, 0, 0x22)
+				if bytes.Equal(c.Writes[len(c.Writes)-1], request) != tc.mode {
+					t.Fatalf("last command %x", c.Writes[len(c.Writes)-1])
 				}
 
-				if (l.meta != nil) != tc.activated || l.resets != 0 && !tc.activated || tc.name == "bad flag" && l.resets != 0 {
-					t.Fatalf("activation %x, %d resets", l.meta, l.resets)
+				if (l.Meta != nil) != tc.activated || l.Resets != 0 && !tc.activated || tc.name == "bad flag" && l.Resets != 0 {
+					t.Fatalf("activation %x, %d resets", l.Meta, l.Resets)
 				}
 
-				if tc.failure == "" && tc.activated && (l.resets != 1 || !bytes.Equal(l.slot, img.data)) {
+				if tc.failure == "" && tc.activated && (l.Resets != 1 || !bytes.Equal(l.Slot, img.data)) {
 					t.Fatal("incomplete update")
 				}
 
-				opened := len(l.writes) > 0
-				if !closed || opened && !l.closed || w.closed == (tc.name == "no access") {
+				opened := len(l.Writes) > 0
+				if !closed || opened && !l.Closed || w.closed == (tc.name == "no access") {
 					t.Fatal("device left open")
 				}
 
@@ -183,7 +185,7 @@ func TestUpdateMain(t *testing.T) {
 
 func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		img, err := parseImage(mainImage(2000))
+		img, err := parseImage(testkit.MainImage(2000))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,14 +194,14 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 		s.location = "USB(1)"
 		a := s.attachment
 		_, c2, p2 := sessionWith(rf, 0x7154, 0x1048, 1)
-		c.replies = append(c.replies, c2.replies...)
-		p.replies = append(p.replies, p2.replies...)
+		c.Replies = append(c.Replies, c2.Replies...)
+		p.Replies = append(p.Replies, p2.Replies...)
 		// Deliberately no 0x1F reply: 7.1.5.4 switches without an ACK.
 
 		closed := false
 		s.close = func() { closed = true }
 
-		l := new(fakeLoader)
+		l := new(testkit.Loader)
 		w := &fakeWaiter{l: l, ready: func() bool { return closed }}
 
 		var log bytes.Buffer
@@ -227,7 +229,7 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 			t.Fatalf("%v\n%s", err, &log)
 		}
 
-		if !closed || !l.closed || l.resets != 1 || !bytes.Equal(l.slot, img.data) {
+		if !closed || !l.Closed || l.Resets != 1 || !bytes.Equal(l.Slot, img.data) {
 			t.Fatal("legacy no-ACK update did not complete through the loader")
 		}
 
@@ -241,7 +243,7 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 // The loader must still appear on the original port; a received rejection
 // and a modern firmware that stays silent remain terminal.
 func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
-	img, err := parseImage(mainImage(2000))
+	img, err := parseImage(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,17 +257,17 @@ func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
 		mention string
 	}{
 		{"legacy no ack", true, nil, true, true, "did not acknowledge"},
-		{"legacy rejected", true, [][]byte{reply(0x1f, 1)}, false, false, "rejected"},
+		{"legacy rejected", true, [][]byte{testkit.Reply(0x1f, 1)}, false, false, "rejected"},
 		{"legacy bad response", true, [][]byte{{0x5a, 0xa5, 0x1f, 1, 0}}, false, false, "invalid response"},
 		{"modern no ack", false, nil, false, false, "context deadline exceeded"},
-		{"modern ack", false, [][]byte{reply(0x1f)}, true, true, ""},
+		{"modern ack", false, [][]byte{testkit.Reply(0x1f)}, true, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				cfg := &fakePort{replies: tc.replies}
+				cfg := &testkit.Port{Replies: tc.replies}
 				closed := false
 				s := &session{config: cfg, close: func() { closed = true }}
-				l := new(fakeLoader)
+				l := new(testkit.Loader)
 				w := &fakeWaiter{l: l, ready: func() bool { return closed }}
 
 				var log bytes.Buffer
@@ -282,10 +284,10 @@ func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
 				}
 
 				if tc.ok {
-					if !closed || !l.closed || !bytes.Equal(l.slot, img.data) {
-						t.Fatalf("closed=%t loader=%t", closed, l.closed)
+					if !closed || !l.Closed || !bytes.Equal(l.Slot, img.data) {
+						t.Fatalf("closed=%t loader=%t", closed, l.Closed)
 					}
-				} else if l.meta != nil || len(l.writes) != 0 {
+				} else if l.Meta != nil || len(l.Writes) != 0 {
 					t.Fatal("wrote to loader after failed mode switch")
 				}
 

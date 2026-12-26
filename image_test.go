@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestImage(t *testing.T) {
 	for kind, limit := range map[target]int{rf: 0xa000, dongle: 0xf000} {
-		b := telinkImage(string(kind), limit-12)
+		b := testkit.TelinkImage(string(kind), limit-12)
 
 		img, err := parseImage(b)
 		if err != nil || img.target != kind {
@@ -21,7 +23,7 @@ func TestImage(t *testing.T) {
 			t.Error("accepted invalid CRC")
 		}
 
-		if _, err := parseImage(telinkImage(string(kind), limit+4)); err == nil {
+		if _, err := parseImage(testkit.TelinkImage(string(kind), limit+4)); err == nil {
 			t.Fatal("overlap with settings flash")
 		}
 	}
@@ -38,9 +40,9 @@ func TestImage(t *testing.T) {
 		"duplicate": func(b []byte) { copy(b[160:], otaDescriptor(rf)) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := telinkImage(string(rf), 516)
+			b := testkit.TelinkImage(string(rf), 516)
 			mutate(b)
-			sealTelink(b)
+			testkit.SealTelink(b)
 
 			if _, err := parseImage(b); err == nil {
 				t.Error("accepted malformed image with recalculated CRC")
@@ -56,13 +58,13 @@ func TestImage(t *testing.T) {
 }
 
 func TestMainImage(t *testing.T) {
-	img, err := parseImage(mainImage(mainLimit))
+	img, err := parseImage(testkit.MainImage(mainLimit))
 	if err != nil || img.target != mainChip || img.target.connection() != rf {
 		t.Fatalf("%+v, %v", img, err)
 	}
 
 	for _, n := range []int{mainLimit + 2, 2001} {
-		if _, err := parseImage(mainImage(n)); err == nil {
+		if _, err := parseImage(testkit.MainImage(n)); err == nil {
 			t.Errorf("accepted %d bytes", n)
 		}
 	}
@@ -76,7 +78,7 @@ func TestMainImage(t *testing.T) {
 		"model":      func(b []byte) { b[0x200] = 'k' },
 		"loader":     func(b []byte) { b[bytes.Index(b, loaderDevice)+8]++ },
 	} {
-		b := mainImage(2000)
+		b := testkit.MainImage(2000)
 		mutate(b)
 
 		if _, err := parseImage(b); err == nil {

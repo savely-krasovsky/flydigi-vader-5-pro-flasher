@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 // SHA-256 of concatenated 64-byte reports from vader5-linux-updater's
@@ -91,14 +93,14 @@ func TestStopOnError(t *testing.T) {
 		{"timeout", "deadline", nil, 1},
 		{"short write", "short write", nil, 1},
 		{"cancelled", "canceled", nil, 0},
-		{"premature", "premature", [][]byte{result(0)}, 1},
-		{"negative", "block CRC", [][]byte{start, result(3)}, 2},
+		{"premature", "premature", [][]byte{testkit.Result(0)}, 1},
+		{"negative", "block CRC", [][]byte{start, testkit.Result(3)}, 2},
 		{"replay", "DATA 1", [][]byte{start, start}, 2},
 		{"corrupt", "DATA 1", [][]byte{start, bad}, 2},
 		{"short echo", "DATA 1", [][]byte{start, data[:60]}, 2},
 		{"missing status", "END", [][]byte{start, data, last, end}, 4},
-		{"bad result", "END", [][]byte{start, data, last, result(0)[:6]}, 4},
-		{"image mismatch", "image CRC", [][]byte{start, data, last, end, result(7)}, 4},
+		{"bad result", "END", [][]byte{start, data, last, testkit.Result(0)[:6]}, 4},
+		{"image mismatch", "image CRC", [][]byte{start, data, last, end, testkit.Result(7)}, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -108,11 +110,11 @@ func TestStopOnError(t *testing.T) {
 				cancel()
 			}
 
-			f := &fakePort{replies: tc.replies, short: tc.name == "short write"}
+			f := &testkit.Port{Replies: tc.replies, Short: tc.name == "short write"}
 
 			err := transfer(ctx, f, stream, io.Discard)
-			if err == nil || !strings.Contains(err.Error(), tc.message) || len(f.writes) != tc.count {
-				t.Fatalf("got %d writes, error %v", len(f.writes), err)
+			if err == nil || !strings.Contains(err.Error(), tc.message) || len(f.Writes) != tc.count {
+				t.Fatalf("got %d writes, error %v", len(f.Writes), err)
 			}
 		})
 	}

@@ -6,10 +6,12 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestMainTransition(t *testing.T) {
-	img, err := parseImage(mainImage(2000))
+	img, err := parseImage(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +63,7 @@ func TestUpdate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				img, err := parseImage(telinkImage(string(tc.kind), 516))
+				img, err := parseImage(testkit.TelinkImage(string(tc.kind), 516))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -74,15 +76,15 @@ func TestUpdate(t *testing.T) {
 				_, c2, p2 := currentSession(tc.kind)
 				switch tc.name {
 				case "same CRC":
-					le.PutUint32(p.replies[0][8:], img.crc)
+					le.PutUint32(p.Replies[0][8:], img.crc)
 				case "swapped board":
-					c2.replies[2] = reply(4, 0x14, 0x20, 99)
+					c2.Replies[2] = testkit.Reply(4, 0x14, 0x20, 99)
 				}
 
-				c.replies = append(c.replies, c2.replies...)
-				c.replies = append(c.replies, reply(0x1f, 0))
-				p.replies = append(p.replies, p2.replies...)
-				p.replies = append(p.replies, echo(stream, false).replies...)
+				c.Replies = append(c.Replies, c2.Replies...)
+				c.Replies = append(c.Replies, testkit.Reply(0x1f, 0))
+				p.Replies = append(p.Replies, p2.Replies...)
+				p.Replies = append(p.Replies, testkit.Echo(stream, false).Replies...)
 				closed := false
 				s.close = func() {
 					closed = true
@@ -108,11 +110,11 @@ func TestUpdate(t *testing.T) {
 						next.close = func() {}
 
 						if tc.name == "wrong board" {
-							cfg.replies[2] = reply(4, 0x14, 0x20, 98)
+							cfg.Replies[2] = testkit.Reply(4, 0x14, 0x20, 98)
 						}
 
 						if tc.name != "old image" {
-							le.PutUint32(ota.replies[0][8:], img.crc)
+							le.PutUint32(ota.Replies[0][8:], img.crc)
 						}
 
 						return next, nil
@@ -153,8 +155,8 @@ func TestUpdate(t *testing.T) {
 					}
 				}
 
-				if !closed || confirmations != tc.confirmations || len(c.writes) != cfgCount || len(p.writes) != otaCount {
-					t.Fatalf("closed=%t confirmations=%d config=%d vendor=%d", closed, confirmations, len(c.writes), len(p.writes))
+				if !closed || confirmations != tc.confirmations || len(c.Writes) != cfgCount || len(p.Writes) != otaCount {
+					t.Fatalf("closed=%t confirmations=%d config=%d vendor=%d", closed, confirmations, len(c.Writes), len(p.Writes))
 				}
 
 				if strings.Contains(log.String(), "Verified ") != (err == nil && tc.transfer) {
@@ -167,7 +169,7 @@ func TestUpdate(t *testing.T) {
 
 func TestLegacyRFEchoUpdate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		img, err := parseImage(telinkImage(string(rf), 516))
+		img, err := parseImage(testkit.TelinkImage(string(rf), 516))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,10 +180,10 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 		a := s.attachment
 
 		_, c2, p2 := sessionWith(rf, 0x7154, 0x1026, 1)
-		c.replies = append(c.replies, c2.replies...)
-		c.replies = append(c.replies, legacyModeEcho(1))
-		p.replies = append(p.replies, p2.replies...)
-		p.replies = append(p.replies, echo(stream, false).replies...)
+		c.Replies = append(c.Replies, c2.Replies...)
+		c.Replies = append(c.Replies, testkit.LegacyModeEcho(1))
+		p.Replies = append(p.Replies, p2.Replies...)
+		p.Replies = append(p.Replies, testkit.Echo(stream, false).Replies...)
 		closed := false
 		s.close = func() { closed = true }
 
@@ -199,7 +201,7 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 				next.attachment = a
 				next.close = func() {}
 
-				le.PutUint32(ota.replies[0][8:], img.crc)
+				le.PutUint32(ota.Replies[0][8:], img.crc)
 
 				return next, nil
 			},
@@ -212,8 +214,8 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 		}
 
 		cfgCount, otaCount := 5, 2+len(stream)
-		if !closed || len(c.writes) != cfgCount || len(p.writes) != otaCount {
-			t.Fatalf("closed=%t config=%d vendor=%d", closed, len(c.writes), len(p.writes))
+		if !closed || len(c.Writes) != cfgCount || len(p.Writes) != otaCount {
+			t.Fatalf("closed=%t config=%d vendor=%d", closed, len(c.Writes), len(p.Writes))
 		}
 
 		if !strings.Contains(log.String(), "Verified rf ") {
@@ -268,7 +270,7 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 
 // An old or unknown SI must neither block a query nor a Main update.
 func TestOldSIOnlyWarns(t *testing.T) {
-	img, err := parseImage(mainImage(2000))
+	img, err := parseImage(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,10 +286,10 @@ func TestOldSIOnlyWarns(t *testing.T) {
 	} {
 		s, cfg, _ := sessionWith(rf, 0x7228, 0x1048, 0)
 		s.close = func() {}
-		h := cfg.replies[1]
+		h := cfg.Replies[1]
 		h = h[len(h)-32:]
 		copy(h[19:], tc.si[:])
-		h[31] = checksum(h[2:31])
+		h[31] = testkit.Checksum(h[2:31])
 
 		var log bytes.Buffer
 
