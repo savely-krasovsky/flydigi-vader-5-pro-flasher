@@ -1,4 +1,4 @@
-package main
+package update
 
 import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"

@@ -1,4 +1,4 @@
-package main
+package update
 
 import (
 	"bytes"
@@ -66,7 +66,7 @@ func TestDump(t *testing.T) {
 					ensureIdle:    func() error { return nil },
 				}
 
-				err := u.dump(t.Context(), dumpOptions{path: path, start: 0x08000000, size: 0x5000})
+				err := u.dump(t.Context(), DumpOptions{Path: path, Start: 0x08000000, Size: 0x5000})
 				if tc.failure != "" {
 					if err == nil || !strings.Contains(err.Error(), tc.failure) {
 						t.Fatalf("%v\n%s", err, &log)
@@ -130,7 +130,7 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 					ensureIdle:    func() error { return nil },
 				}
 
-				err := u.dump(t.Context(), dumpOptions{path: path, start: 0x08000000, size: 0x5000})
+				err := u.dump(t.Context(), DumpOptions{Path: path, Start: 0x08000000, Size: 0x5000})
 				if (tc.ok && err != nil) || (!tc.ok && (err == nil || !strings.Contains(err.Error(), tc.mention))) {
 					t.Fatalf("%v\n%s", err, &log)
 				}

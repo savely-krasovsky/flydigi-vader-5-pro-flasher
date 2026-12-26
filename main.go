@@ -16,6 +16,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/update"
 )
 
 const description = `Only the selected chip is updated.
@@ -268,11 +269,11 @@ func execute(ctx context.Context, o options) error {
 	}
 
 	if o.cmd == "inspect" {
-		return runUpdate(ctx, nil, runOptions{})
+		return update.Run(ctx, nil, update.Options{})
 	}
 
 	if o.cmd == "dump" {
-		return runDump(ctx, dumpOptions{path: o.path, start: o.start, size: o.size})
+		return update.Dump(ctx, update.DumpOptions{Path: o.path, Start: o.start, Size: o.size})
 	}
 
 	img, err := firmware.Read(o.path)
@@ -311,11 +312,11 @@ func execute(ctx context.Context, o options) error {
 		return si.Update(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource, confirm)
 	}
 
-	return runUpdate(ctx, img, runOptions{
-		write:                      o.cmd == "flash" && !o.dry,
-		confirm:                    confirm,
-		siCompatibleLightingSource: o.compatibleLightingSource,
-		source:                     o.source,
+	return update.Run(ctx, img, update.Options{
+		Write:                      o.cmd == "flash" && !o.dry,
+		Confirm:                    confirm,
+		SICompatibleLightingSource: o.compatibleLightingSource,
+		Source:                     o.source,
 	})
 }
 

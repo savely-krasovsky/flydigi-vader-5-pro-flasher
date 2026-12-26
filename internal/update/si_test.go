@@ -1,4 +1,4 @@
-package main
+package update
 
 import (
 	"bytes"
@@ -88,7 +88,7 @@ func TestSICompatibleDryRun(t *testing.T) {
 	}
 
 	img := &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(0x3605)}
-	if e := runUpdate(t.Context(), img, runOptions{siCompatibleLightingSource: true}); e == nil || !strings.Contains(e.Error(), "reference") {
+	if e := Run(t.Context(), img, Options{SICompatibleLightingSource: true}); e == nil || !strings.Contains(e.Error(), "reference") {
 		t.Fatal("missing exact source reference not refused before discovery", e)
 	}
 }

@@ -1,4 +1,4 @@
-package main
+package update
 
 import (
 	"context"
@@ -11,15 +11,15 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 )
 
-// dumpOptions names the output file and the flash range of a dump.
-type dumpOptions struct {
-	path        string
-	start, size uint32
+// DumpOptions names the output file and the flash range of a dump.
+type DumpOptions struct {
+	Path        string
+	Start, Size uint32
 }
 
 // dump saves a part of the Main flash. It requests update mode but sends the
 // loader no report that writes or erases.
-func (u *updater) dump(ctx context.Context, o dumpOptions) error {
+func (u *updater) dump(ctx context.Context, o DumpOptions) error {
 	a, err := u.discover()
 	if err != nil {
 		return err
@@ -53,7 +53,7 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 	}
 
 	// Fail on an existing file before the controller leaves normal mode.
-	f, err := os.OpenFile(o.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(o.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -70,16 +70,16 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 	fmt.Fprintln(u.out, "Nothing was written to the controller.")
 
 	if err != nil {
-		os.Remove(o.path)
+		os.Remove(o.Path)
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Saved %08x-%08x to %s, %d bytes\nSHA-256: %x\n", o.start, o.start+o.size-1, o.path, len(data), sha256.Sum256(data))
+	fmt.Fprintf(u.out, "Saved %08x-%08x to %s, %d bytes\nSHA-256: %x\n", o.Start, o.Start+o.Size-1, o.Path, len(data), sha256.Sum256(data))
 
 	return nil
 }
 
-func (u *updater) readMain(ctx context.Context, s *device.Session, w mainloader.Waiter, o dumpOptions, legacy bool) ([]byte, error) {
+func (u *updater) readMain(ctx context.Context, s *device.Session, w mainloader.Waiter, o DumpOptions, legacy bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, mainloader.Timeout)
 	defer cancel()
 
@@ -103,7 +103,7 @@ func (u *updater) readMain(ctx context.Context, s *device.Session, w mainloader.
 
 	fmt.Fprintln(u.out, "Main loader found. Reading.")
 
-	data, err := mainloader.ReadFlash(ctx, l, o.start, o.size, u.out)
+	data, err := mainloader.ReadFlash(ctx, l, o.Start, o.Size, u.out)
 
 	// Without a reset the controller stays in update mode for two minutes.
 	if rerr := mainloader.Restart(l); rerr != nil {

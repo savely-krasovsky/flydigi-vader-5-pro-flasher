@@ -1,4 +1,4 @@
-package main
+package update
 
 import (
 	"context"
@@ -12,16 +12,16 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
-// runOptions selects what runUpdate may do with an image.
-type runOptions struct {
-	// Without write the device is only checked.
-	write   bool
-	confirm func(*firmware.Image) error
+// Options selects what Run may do with an image.
+type Options struct {
+	// Without Write the device is only checked.
+	Write   bool
+	Confirm func(*firmware.Image) error
 
 	// A dry run may accept a lighting-only variant of the stock SI firmware at
-	// source, see CompatibleSourceReference.
-	siCompatibleLightingSource bool
-	source                     string
+	// Source, see si.CompatibleSourceReference.
+	SICompatibleLightingSource bool
+	Source                     string
 }
 
 func newUpdater() updater {
@@ -34,15 +34,15 @@ func newUpdater() updater {
 	}
 }
 
-// runUpdate checks the connected device and updates it with the image. It only
+// Run checks the connected device and updates it with the image. It only
 // shows the device without an image.
-func runUpdate(ctx context.Context, img *firmware.Image, o runOptions) error {
-	if o.siCompatibleLightingSource {
-		if o.write || img == nil || img.Target != firmware.SI {
+func Run(ctx context.Context, img *firmware.Image, o Options) error {
+	if o.SICompatibleLightingSource {
+		if o.Write || img == nil || img.Target != firmware.SI {
 			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
 		}
 
-		if _, err := si.CompatibleSourceReference(o.source, 0x3605, true); err != nil {
+		if _, err := si.CompatibleSourceReference(o.Source, 0x3605, true); err != nil {
 			return err
 		}
 	}
@@ -54,14 +54,14 @@ func runUpdate(ctx context.Context, img *firmware.Image, o runOptions) error {
 	defer release()
 
 	u := newUpdater()
-	u.confirm = o.confirm
-	u.siCompatibleLightingSource = o.siCompatibleLightingSource
+	u.confirm = o.Confirm
+	u.siCompatibleLightingSource = o.SICompatibleLightingSource
 
-	return u.run(ctx, img, o.write)
+	return u.run(ctx, img, o.Write)
 }
 
-// runDump saves a part of the Main flash of the connected controller.
-func runDump(ctx context.Context, o dumpOptions) error {
+// Dump saves a part of the Main flash of the connected controller.
+func Dump(ctx context.Context, o DumpOptions) error {
 	release, err := usb.Lock()
 	if err != nil {
 		return err
