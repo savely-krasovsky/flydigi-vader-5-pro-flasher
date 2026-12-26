@@ -13,6 +13,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 const (
@@ -48,7 +50,7 @@ func findSISG(location, sgRoot string) (siSG, error) {
 		return out, err
 	}
 
-	id, devnum, err := usbNumbers(location)
+	id, devnum, err := usb.Numbers(location)
 	if err != nil {
 		return out, err
 	}
@@ -83,12 +85,12 @@ func findSISG(location, sgRoot string) (siSG, error) {
 			continue
 		}
 
-		vendor, err := usbAttribute(path, "vendor")
+		vendor, err := usb.Attribute(path, "vendor")
 		if err != nil {
 			return out, err
 		}
 
-		model, err := usbAttribute(path, "model")
+		model, err := usb.Attribute(path, "model")
 		if err != nil {
 			return out, err
 		}
@@ -97,7 +99,7 @@ func findSISG(location, sgRoot string) (siSG, error) {
 			return siSG{}, errors.New("unexpected or multiple SCSI devices for SI loader port")
 		}
 
-		dev, err := usbAttribute(filepath.Join(sgRoot, name), "dev")
+		dev, err := usb.Attribute(filepath.Join(sgRoot, name), "dev")
 		if err != nil {
 			return siSG{}, err
 		}
@@ -187,7 +189,7 @@ func withSILoader(ctx context.Context, location string, writeRAM bool, action fu
 		return err
 	}
 
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-package main
+package usb
 
 import (
 	"os"
@@ -10,7 +10,7 @@ import (
 
 // The remaining tests call the real system APIs but never open a device.
 func TestProcesses(t *testing.T) {
-	names, err := processes()
+	names, err := Processes()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,18 +22,18 @@ func TestProcesses(t *testing.T) {
 }
 
 func TestLock(t *testing.T) {
-	release, err := lockDevice()
+	release, err := Lock()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := lockDevice(); err == nil {
+	if _, err := Lock(); err == nil {
 		t.Fatal("second session accepted")
 	}
 
 	release()
 
-	release, err = lockDevice()
+	release, err = Lock()
 	if err != nil {
 		t.Fatal(err)
 	}

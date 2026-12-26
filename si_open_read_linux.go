@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 func withSIOpenDevice(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}

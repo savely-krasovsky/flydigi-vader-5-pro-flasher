@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // SwitchUsb 0x1f/02 is the legacy F5 SI command. Legacy packets place the
@@ -148,7 +149,7 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		return err
 	}
 
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}

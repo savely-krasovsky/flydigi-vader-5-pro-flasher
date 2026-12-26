@@ -1,4 +1,4 @@
-package main
+package usb
 
 import (
 	"os"
@@ -8,7 +8,7 @@ import (
 
 func TestUSBIdentity(t *testing.T) {
 	dir := t.TempDir()
-	if err := checkUSBIdentity(dir); err == nil {
+	if err := CheckIdentity(dir); err == nil {
 		t.Fatal("accepted a missing USB identity")
 	}
 
@@ -29,7 +29,7 @@ func TestUSBIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := checkUSBIdentity(dir); (err == nil) != tc.ok {
+		if err := CheckIdentity(dir); (err == nil) != tc.ok {
 			t.Errorf("%s:%s: %v", tc.vid, tc.pid, err)
 		}
 	}

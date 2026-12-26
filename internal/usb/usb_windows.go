@@ -1,4 +1,4 @@
-package main
+package usb
 
 import (
 	"errors"
@@ -12,16 +12,16 @@ import (
 )
 
 // DEVPKEY_Device_Parent.
-var parentKey = windows.DEVPROPKEY{
+var ParentKey = windows.DEVPROPKEY{
 	FmtID: windows.DEVPROPGUID(windows.GUID{Data1: 0x4340a6c5, Data2: 0x93fa, Data3: 0x4706, Data4: [8]byte{0x97, 0x2c, 0x7b, 0x64, 0x80, 0x08, 0xa5, 0xa7}}),
 	PID:   8,
 }
 
 // The HID interfaces already carry the IDs of their USB device.
-func checkUSBIdentity(string) error { return nil }
+func CheckIdentity(string) error { return nil }
 
-// eachUSB visits every present USB device with its ID in upper case.
-func eachUSB(visit func(windows.DevInfo, *windows.DevInfoData, string) error) error {
+// Each visits every present USB device with its ID in upper case.
+func Each(visit func(windows.DevInfo, *windows.DevInfoData, string) error) error {
 	set, err := windows.SetupDiGetClassDevsEx(nil, "USB", 0, windows.DIGCF_PRESENT|windows.DIGCF_ALLCLASSES, 0, "")
 	if err != nil {
 		return err
@@ -49,8 +49,8 @@ func eachUSB(visit func(windows.DevInfo, *windows.DevInfoData, string) error) er
 	}
 }
 
-// locationPath names the USB port of a device.
-func locationPath(set windows.DevInfo, info *windows.DevInfoData) (string, error) {
+// LocationPath names the USB port of a device.
+func LocationPath(set windows.DevInfo, info *windows.DevInfoData) (string, error) {
 	v, err := set.DeviceRegistryProperty(info, windows.SPDRP_LOCATION_PATHS)
 	if err != nil {
 		return "", fmt.Errorf("USB location: %w", err)
@@ -64,11 +64,11 @@ func locationPath(set windows.DevInfo, info *windows.DevInfoData) (string, error
 	return paths[0], nil
 }
 
-func openHID(path string, timeout time.Duration) (*hid.Device, error) {
+func OpenHID(path string, timeout time.Duration) (*hid.Device, error) {
 	return hid.OpenPath(path, hid.WithReadTimeout(timeout))
 }
 
-func lockDevice() (func(), error) {
+func Lock() (func(), error) {
 	name, err := windows.UTF16PtrFromString("Local\\flydigi-vader-5-pro-flasher")
 	if err != nil {
 		return nil, err
@@ -87,7 +87,7 @@ func lockDevice() (func(), error) {
 	return func() { windows.CloseHandle(h) }, nil
 }
 
-func processes() ([]string, error) {
+func Processes() ([]string, error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil, err

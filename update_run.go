@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // runOptions selects what runUpdate may do with an image.
@@ -43,7 +44,7 @@ func runUpdate(ctx context.Context, img *firmware.Image, o runOptions) error {
 		}
 	}
 
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}
@@ -58,7 +59,7 @@ func runUpdate(ctx context.Context, img *firmware.Image, o runOptions) error {
 
 // runDump saves a part of the Main flash of the connected controller.
 func runDump(ctx context.Context, o dumpOptions) error {
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}

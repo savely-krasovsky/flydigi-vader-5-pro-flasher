@@ -11,6 +11,7 @@ import (
 	"github.com/telesma-app/hid"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 func relevant(h *hid.DeviceInfo) bool {
@@ -21,7 +22,7 @@ func relevant(h *hid.DeviceInfo) bool {
 func enumerate() ([]hid.DeviceInfo, error) {
 	var infos []hid.DeviceInfo
 
-	for h, err := range hid.Enumerate(hid.WithVendorID(vendorID), hid.WithProductID(productID)) {
+	for h, err := range hid.Enumerate(hid.WithVendorID(usb.VendorID), hid.WithProductID(usb.ProductID)) {
 		// An error without a device belongs to one that could not be identified.
 		if h == nil || !relevant(h) {
 			continue
@@ -116,7 +117,7 @@ func discover() (attachment, error) {
 		return attachment{}, err
 	}
 
-	if err := checkUSBIdentity(location); err != nil {
+	if err := usb.CheckIdentity(location); err != nil {
 		return attachment{}, err
 	}
 
@@ -124,12 +125,12 @@ func discover() (attachment, error) {
 }
 
 func openDevice(a attachment) (*session, error) {
-	cfg, err := openHID(a.configPath, 3*time.Second)
+	cfg, err := usb.OpenHID(a.configPath, 3*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("open FFA0: %w", err)
 	}
 
-	ota, err := openHID(a.otaPath, 21*time.Second)
+	ota, err := usb.OpenHID(a.otaPath, 21*time.Second)
 	if err != nil {
 		cfg.Close()
 		return nil, fmt.Errorf("open OTA: %w", err)
@@ -151,7 +152,7 @@ func conflicts(process string) bool {
 }
 
 func ensureIdle() error {
-	names, err := processes()
+	names, err := usb.Processes()
 	if err != nil {
 		return fmt.Errorf("list processes: %w", err)
 	}

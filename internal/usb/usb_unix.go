@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package main
+package usb
 
 import (
 	"errors"
@@ -15,11 +15,11 @@ import (
 // A fixed path, so that sessions of different users exclude each other.
 const lockPath = "/tmp/flydigi-vader-5-pro-flasher.lock"
 
-func openHID(path string, _ time.Duration) (*hid.Device, error) {
+func OpenHID(path string, _ time.Duration) (*hid.Device, error) {
 	// Reads are bounded by their contexts here.
 	d, err := hid.OpenPath(path)
 	if errors.Is(err, os.ErrPermission) {
-		return nil, fmt.Errorf("%w (%s)", err, permissionHint)
+		return nil, fmt.Errorf("%w (%s)", err, PermissionHint)
 	}
 
 	if err != nil {
@@ -29,7 +29,7 @@ func openHID(path string, _ time.Duration) (*hid.Device, error) {
 	return d, nil
 }
 
-func lockDevice() (func(), error) {
+func Lock() (func(), error) {
 	// Create the file separately. Linux can refuse O_CREAT on an existing file
 	// of another user in /tmp, even to root.
 	f, err := os.OpenFile(lockPath, os.O_RDONLY|unix.O_NOFOLLOW, 0)

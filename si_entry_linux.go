@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // Refuse to alter interface defaults on a bus with unrelated devices.
@@ -49,7 +51,7 @@ func enterSIPlatformWith(ctx context.Context, s *session, request func(context.C
 		return err
 	}
 
-	bus, err := usbAttribute(loc, "busnum")
+	bus, err := usb.Attribute(loc, "busnum")
 	if err != nil || bus == "" {
 		return errors.New("cannot establish F5 USB bus")
 	}
@@ -75,7 +77,7 @@ func enterSIPlatformWith(ctx context.Context, s *session, request func(context.C
 
 	root := filepath.Join("/sys/bus/usb/devices", "usb"+bus, "interface_authorized_default")
 
-	old, err := usbAttribute(filepath.Dir(root), filepath.Base(root))
+	old, err := usb.Attribute(filepath.Dir(root), filepath.Base(root))
 	if err != nil || old != "1" {
 		return errors.New("unexpected USB interface authorization default")
 	}
@@ -105,11 +107,11 @@ func enterSIPlatformWith(ctx context.Context, s *session, request func(context.C
 
 	iface := filepath.Join(loc, base+":1.0")
 	for {
-		id, _, e := usbNumbers(loc)
+		id, _, e := usb.Numbers(loc)
 		if e == nil && id == siLoaderUSB {
-			class, e := usbAttribute(iface, "bInterfaceClass")
+			class, e := usb.Attribute(iface, "bInterfaceClass")
 
-			auth, e2 := usbAttribute(iface, "authorized")
+			auth, e2 := usb.Attribute(iface, "authorized")
 			if e == nil && e2 == nil {
 				if class != "08" || auth != "0" {
 					return errors.New("unexpected BR23 interface identity or authorization")
@@ -136,7 +138,7 @@ func enterSIPlatformWith(ctx context.Context, s *session, request func(context.C
 	case <-time.After(2 * time.Second):
 	}
 
-	id, _, err := usbNumbers(loc)
+	id, _, err := usb.Numbers(loc)
 	if err != nil || id != siLoaderUSB {
 		return errors.New("BR23 changed before interface authorization")
 	}

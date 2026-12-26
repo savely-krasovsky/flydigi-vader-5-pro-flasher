@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // The kernel HID driver needs an interrupt endpoint, which the loader lacks.
@@ -39,7 +40,7 @@ type usbNode struct {
 
 // openUSB opens the device with the given ID at a sysfs location.
 func openUSB(location, id string) (*usbNode, error) {
-	found, devnum, err := usbNumbers(location)
+	found, devnum, err := usb.Numbers(location)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +49,7 @@ func openUSB(location, id string) (*usbNode, error) {
 		return nil, fmt.Errorf("found USB device %s, expected %s", found, id)
 	}
 
-	bus, err := usbAttribute(location, "busnum")
+	bus, err := usb.Attribute(location, "busnum")
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +70,7 @@ func openUSB(location, id string) (*usbNode, error) {
 	if err != nil {
 		err = &os.PathError{Op: "open", Path: path, Err: err}
 		if errors.Is(err, os.ErrPermission) {
-			err = fmt.Errorf("%w (%s)", err, permissionHint)
+			err = fmt.Errorf("%w (%s)", err, usb.PermissionHint)
 		}
 
 		return nil, err
@@ -87,7 +88,7 @@ func openUSB(location, id string) (*usbNode, error) {
 }
 
 func (n *usbNode) current(location, id string) bool {
-	found, devnum, err := usbNumbers(location)
+	found, devnum, err := usb.Numbers(location)
 	return err == nil && found == id && devnum == n.devnum
 }
 
@@ -159,7 +160,7 @@ type usbWaiter struct {
 }
 
 var (
-	normalUSB = fmt.Sprintf("%04x:%04x", vendorID, productID)
+	normalUSB = fmt.Sprintf("%04x:%04x", usb.VendorID, usb.ProductID)
 	loaderUSB = fmt.Sprintf("%04x:%04x", loaderVendorID, loaderProductID)
 )
 
@@ -176,7 +177,7 @@ func prepareLoader(a attachment) (loaderWaiter, error) {
 func (w *usbWaiter) Close() error { return w.normal.Close() }
 
 func (w *usbWaiter) find() (loader, error) {
-	id, _, err := usbNumbers(w.location)
+	id, _, err := usb.Numbers(w.location)
 	if err != nil || id != loaderUSB {
 		return nil, errLoaderAbsent
 	}

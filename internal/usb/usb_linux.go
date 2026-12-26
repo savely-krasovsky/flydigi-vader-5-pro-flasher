@@ -1,4 +1,4 @@
-package main
+package usb
 
 import (
 	"errors"
@@ -10,22 +10,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const permissionHint = "run with sudo or add the udev rule from the README"
+const PermissionHint = "run with sudo or add the udev rule from the README"
 
-// checkUSBIdentity compares the USB device at the port with the HID interfaces.
-func checkUSBIdentity(path string) error {
-	vid, err := usbAttribute(path, "idVendor")
+// CheckIdentity compares the USB device at the port with the HID interfaces.
+func CheckIdentity(path string) error {
+	vid, err := Attribute(path, "idVendor")
 	if err != nil {
 		return err
 	}
 
-	pid, err := usbAttribute(path, "idProduct")
+	pid, err := Attribute(path, "idProduct")
 	if err != nil {
 		return err
 	}
 
-	wantVid := fmt.Sprintf("%04x", vendorID)
-	wantPid := fmt.Sprintf("%04x", productID)
+	wantVid := fmt.Sprintf("%04x", VendorID)
+	wantPid := fmt.Sprintf("%04x", ProductID)
 
 	if !strings.EqualFold(vid, wantVid) || !strings.EqualFold(pid, wantPid) {
 		return fmt.Errorf("unexpected USB device %s:%s, expected %s:%s", vid, pid, wantVid, wantPid)
@@ -34,7 +34,7 @@ func checkUSBIdentity(path string) error {
 	return nil
 }
 
-func processes() ([]string, error) {
+func Processes() ([]string, error) {
 	paths, err := filepath.Glob("/proc/[0-9]*/comm")
 	if err != nil {
 		return nil, err
@@ -58,15 +58,15 @@ func processes() ([]string, error) {
 	return names, nil
 }
 
-func usbAttribute(location, name string) (string, error) {
+func Attribute(location, name string) (string, error) {
 	b, err := os.ReadFile(filepath.Join(location, name))
 	return strings.TrimSpace(string(b)), err
 }
 
-func usbNumbers(location string) (id, devnum string, err error) {
+func Numbers(location string) (id, devnum string, err error) {
 	var v [3]string
 	for i, name := range []string{"idVendor", "idProduct", "devnum"} {
-		if v[i], err = usbAttribute(location, name); err != nil {
+		if v[i], err = Attribute(location, name); err != nil {
 			return "", "", err
 		}
 	}

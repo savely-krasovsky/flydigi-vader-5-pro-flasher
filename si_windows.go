@@ -17,6 +17,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 const br23WindowsID = "USB\\VID_4C4A&PID_2342"
@@ -46,9 +48,9 @@ func siWindowsUSB(location string) (string, map[string]string, error) {
 
 	parents := make(map[string]string)
 
-	err := eachUSB(func(set windows.DevInfo, info *windows.DevInfoData, id string) error {
+	err := usb.Each(func(set windows.DevInfo, info *windows.DevInfoData, id string) error {
 		if strings.HasPrefix(id, br23WindowsID+"\\") {
-			got, err := locationPath(set, info)
+			got, err := usb.LocationPath(set, info)
 			if err != nil || got != location {
 				return nil
 			}
@@ -59,7 +61,7 @@ func siWindowsUSB(location string) (string, map[string]string, error) {
 
 			instance = id
 		} else if strings.HasPrefix(id, br23WindowsID+"&MI_") {
-			p, err := windows.SetupDiGetDeviceProperty(set, info, &parentKey)
+			p, err := windows.SetupDiGetDeviceProperty(set, info, &usb.ParentKey)
 			if err != nil {
 				return err
 			}
@@ -160,7 +162,7 @@ func findSIWindowsDisk(location string) (siWindowsDisk, error) {
 			continue
 		}
 
-		prop, err := windows.SetupDiGetDeviceProperty(set, &info, &parentKey)
+		prop, err := windows.SetupDiGetDeviceProperty(set, &info, &usb.ParentKey)
 		if err != nil {
 			return found, err
 		}
@@ -306,7 +308,7 @@ func withSIWindowsDisk(ctx context.Context, location string, action func(windows
 		return err
 	}
 
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}
@@ -411,7 +413,7 @@ func siWindowsTransientStorage(err error) bool {
 func siRetryablePrewriteRead(err error) bool { return siWindowsTransientStorage(err) }
 
 func withSIOpenDevice(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}
@@ -461,7 +463,7 @@ func probeSIRAM(ctx context.Context, location string) error {
 	})
 }
 func resetSIOpenLoader(ctx context.Context, location string) error {
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}

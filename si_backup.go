@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // A read-only backup uses only verified normal entry combinations. Current
@@ -376,6 +377,6 @@ func backupSI(ctx context.Context, loaderPath, output string, currentAllowed boo
 	}
 	defer d.close()
 
-	return runSIBackup(ctx, blob, currentAllowed, siBackupOps{idle: ensureIdle, lock: lockDevice, discover: discover, open: openDevice, probe: probe,
+	return runSIBackup(ctx, blob, currentAllowed, siBackupOps{idle: ensureIdle, lock: usb.Lock, discover: discover, open: openDevice, probe: probe,
 		enter: enterSIBackupPlatform, read: readSIBackupLocked, save: d.save, reset: resetSIOpenLoaderLocked, wait: waitSIBackupReturn})
 }

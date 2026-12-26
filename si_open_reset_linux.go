@@ -5,13 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // Reset is separate from all read/erase/program paths. Only the exact public
 // RAM loader's known NOR identity and USB buffer are accepted before RUN_APP.
 // A disappearing USB device is an expected possibility, not proof of success.
 func resetSIOpenLoader(ctx context.Context, location string) error {
-	release, err := lockDevice()
+	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}
