@@ -1,0 +1,177 @@
+# flydigi-vader-5-pro-flasher
+
+[English](README.md) | **Русский**
+
+[![CI](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/actions/workflows/ci.yml/badge.svg)](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/savely-krasovsky/flydigi-vader-5-pro-flasher)](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/releases/latest)
+
+Неофициальный прошивальщик для геймпада Flydigi Vader 5 Pro и его USB-приёмника.
+Записывает заводские и кастомные прошивки из файла. Самих прошивок в комплекте нет.
+
+> [!WARNING]
+> **Плохой образ или прерванное обновление могут превратить устройство в кирпич,
+> и простого способа его оживить нет.** Обновление Main проверено на настоящем
+> геймпаде в Windows и Linux. Обновление радио и приёмника проверялось только на
+> симуляции. Всё делаете на свой страх и риск.
+
+## Быстрый старт (Windows)
+
+Понадобятся геймпад, его приёмник и USB-кабель, который передаёт данные, а не
+только заряжает.
+
+**1. Скачайте прошивальщик.** Возьмите файл `windows_amd64.zip` из
+[последнего релиза](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/releases/latest)
+и распакуйте его в новую папку.
+
+**2. Скачайте прошивки** в ту же папку:
+
+| Часть | Кастомная прошивка | Заводская прошивка |
+| --- | --- | --- |
+| `rf`, радио геймпада | [F5-RF.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-RF.bin) | [1.0.4.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_8208_V1048_1130.bin) |
+| `main`, сам геймпад | [F5-Main.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Main.bin) | [7.2.2.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_MH2113_Refactor_V7228_1130.bin) |
+| `dongle`, USB-приёмник | [F5-Dongle.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Dongle.bin) | [0.4.8.5](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_Dongle_V0485_1130.bin) |
+
+Кастомная прошивка берётся из
+[flydigi-vader-5-pro-fw](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw),
+там же описано, что в ней изменено. Заводские файлы тоже сохраните: без них не
+вернуться назад.
+
+**3. Закройте** Steam, игры, Flydigi Space Station и вкладки браузера, которые
+работают с геймпадом. Отключите приёмник и подключите геймпад кабелем.
+
+**4. Откройте терминал в этой папке.** Щёлкните по адресной строке окна папки,
+введите `powershell` и нажмите Enter. Затем выполните:
+
+```powershell
+.\flydigi-vader-5-pro-flasher.exe inspect
+```
+
+Должны появиться версии вашего геймпада. Если версия Main начинается с `7.1`,
+остановитесь и сначала обновите геймпад официальной программой Flydigi.
+
+**5. Прошейте геймпад**, начиная с радио. Дождитесь завершения каждой команды:
+
+```powershell
+.\flydigi-vader-5-pro-flasher.exe flash rf F5-RF.bin
+.\flydigi-vader-5-pro-flasher.exe flash main F5-Main.bin
+```
+
+Каждая команда попросит ввести фразу вида `FLASH main 1a2b3c4d`. До этого ничего не
+записывается. **Не трогайте кабель, пока команда не завершится.**
+
+**6. Прошейте приёмник.** Отключите кабель, вставьте приёмник, включите геймпад и
+подождите, пока он подключится. Затем выполните:
+
+```powershell
+.\flydigi-vader-5-pro-flasher.exe flash dongle F5-Dongle.bin
+```
+
+Готово. Кастомная прошивка показывает заводские номера версий, поэтому версии могут
+выглядеть так же, как раньше.
+
+Чтобы вернуться назад, проделайте то же самое с заводскими файлами.
+
+### Если что-то пошло не так
+
+| Сообщение | Что делать |
+| --- | --- |
+| Система Windows защитила ваш компьютер | Программа не подписана. Нажмите «Подробнее», затем «Выполнить в любом случае» |
+| `no F5 (37D7:2401) HID device found` | Устройство не найдено. Попробуйте другой кабель и другой USB-порт |
+| `multiple F5 USB devices` | Оставьте подключённым что-то одно: кабель или приёмник |
+| `close ... before flashing` | Закройте указанную программу, в том числе в трее |
+| `cancelled before update mode` | Фраза не совпала. Ничего не записано, попробуйте ещё раз |
+| `the new Main image was not activated` | Старая прошивка на месте. Не отключайте кабель, подождите две минуты и выполните `inspect` |
+| `Device state is uncertain` | Состояние устройства неизвестно. Не отключайте кабель и не повторяйте прошивку. Сохраните сообщение и [создайте issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
+
+## Linux и macOS
+
+Шаги те же, команда – `./flydigi-vader-5-pro-flasher`.
+
+В Linux запускайте её через `sudo` или сохраните эти правила в
+`/etc/udev/rules.d/70-vader5-flasher.rules`:
+
+```text
+KERNEL=="hidraw*", ATTRS{idVendor}=="37d7", ATTRS{idProduct}=="2401", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="37d7", ATTR{idProduct}=="2401", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0483", ATTR{idProduct}=="5720", TAG+="uaccess"
+```
+
+Затем выполните `sudo udevadm control --reload-rules` и переподключите устройство.
+
+На macOS программа не проверялась, обновить `main` и `si` там нельзя. Если система
+блокирует программу, выполните
+`xattr -d com.apple.quarantine flydigi-vader-5-pro-flasher`. Если нет доступа к
+устройству, разрешите его терминалу в разделе «Конфиденциальность и безопасность» >
+«Мониторинг ввода».
+
+С Go 1.27.3 или новее программу можно собрать самостоятельно:
+
+```sh
+go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
+```
+
+## Команды
+
+| Команда | Что делает |
+| --- | --- |
+| `inspect` | Показывает подключённое устройство и его версии |
+| `verify [TARGET] IMAGE` | Проверяет образ без устройства |
+| `flash --dry-run TARGET IMAGE` | Проверяет образ и устройство, ничего не записывает |
+| `flash TARGET IMAGE` | Записывает образ |
+| `dump [--start ADDR] [--size BYTES] FILE` | Сохраняет часть флеш-памяти Main, по умолчанию загрузочный код |
+
+`TARGET` – это `main`, `rf`, `dongle` или `si`, `IMAGE` – файл прошивки. Остальные
+команды и параметры показывает `--help`. `verify` не может определить, запустится ли
+образ, поэтому используйте только те образы, которым доверяете.
+
+## Обновление с 7.1.x
+
+| Заводской набор | Main | RF | Приёмник |
+| --- | --- | --- | --- |
+| Старый | 7.1.5.4 | 1.0.2.6 | 0.4.6.7 |
+| Текущий | 7.2.2.8 | 1.0.4.8 | 0.4.8.5 |
+
+Проще всего обновиться официальной программой Flydigi. Если обновляете этим
+прошивальщиком, соблюдайте порядок:
+
+1. `rf` до 1.0.4.8. Без этого Main 7.2.x не запишется.
+2. `si` до 3.6.0.5. Это вспомогательный чип геймпада, его обновление
+   экспериментальное: см. [Обновление SI](docs/si.ru.md).
+3. `main`.
+4. `dongle`.
+
+Этим прошивальщиком с 7.1.5.4 на 7.2.2.8 обновляли только геймпад, на котором 7.2.x
+уже когда-то стояла. Запись Main 7.1.5.4 возвращает старую версию, но остальные чипы
+не трогает.
+
+## Подробнее
+
+- [Как проходит обновление](docs/how-it-works.ru.md): проверки, загрузчик Main,
+  дампы флеш-памяти.
+- [Обновление SI](docs/si.ru.md): требования, резервная копия и восстановление.
+
+## Разработка
+
+```sh
+golangci-lint run
+go test ./...
+go build -trimpath .
+```
+
+Тесты работают с имитацией устройств. Чтобы проверить и заводские образы, укажите
+пути к ним в `VADER5_MAIN_7228`, `VADER5_MAIN_7154`, `VADER5_RF_1048` и
+`VADER5_DONGLE_0485`. Отправка тега `v*` публикует релиз через
+[GoReleaser](https://goreleaser.com).
+
+## Благодарности
+
+- [vader5-linux-updater](https://github.com/Deneby67/vader5-linux-updater) –
+  программа обновления для Linux, которая вдохновила на этот проект и послужила
+  справочником по протоколу.
+- [AltMugen](https://github.com/AltMugen) – обновление SI и поддержка Main 7.1.x.
+- [jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool) и
+  [jl-misctools](https://github.com/kagaimiq/jl-misctools) – справочники по протоколу
+  и формату файлов SI.
+- [telesma-app/hid](https://github.com/telesma-app/hid) – доступ к устройству.
+
+[Лицензия MIT](LICENSE). Проект не связан с Flydigi.

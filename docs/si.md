@@ -1,5 +1,7 @@
 # SI updates
 
+**English** | [Русский](si.ru.md)
+
 SI is the companion JieLi chip of the controller. Its update is experimental and
 works on Windows and Linux only. Flydigi's own software can update it too.
 

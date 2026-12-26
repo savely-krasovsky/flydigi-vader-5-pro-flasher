@@ -1,5 +1,7 @@
 # How an update works
 
+**English** | [Русский](how-it-works.ru.md)
+
 `inspect` and `--dry-run` read the board identity, the versions and the CRC of the
 installed radio image. They never enter update mode.
 
