@@ -85,13 +85,13 @@ func TestSICompatibleSourceCLI(t *testing.T) {
 
 		return nil
 	})
-	if e := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "--source", p, "si", p}); e != nil {
-		t.Fatal(e)
+	if err := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "--source", p, "si", p}); err != nil {
+		t.Fatal(err)
 	}
 
 	c = newCommand(func(_ context.Context, o options) error { t.Fatal("SI flag accepted for Main"); return nil })
-	if e := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "main", p}); e == nil || !strings.Contains(e.Error(), "SI flags") {
-		t.Fatal(e)
+	if err := c.Run(context.Background(), []string{"flasher", "flash", "--compatible-lighting-source", "main", p}); err == nil || !strings.Contains(err.Error(), "SI flags") {
+		t.Fatal(err)
 	}
 }
 
@@ -103,7 +103,7 @@ func TestSIWrittenCLI(t *testing.T) {
 
 		return nil
 	})
-	if e := c.Run(context.Background(), []string{"flasher", "verify-si-written", "--backup-sha256", "hash", "port", "target", "prior"}); e != nil {
-		t.Fatal(e)
+	if err := c.Run(context.Background(), []string{"flasher", "verify-si-written", "--backup-sha256", "hash", "port", "target", "prior"}); err != nil {
+		t.Fatal(err)
 	}
 }

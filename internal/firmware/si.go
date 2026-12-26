@@ -47,6 +47,7 @@ func jlScramble(b []byte, key uint16) []byte {
 	return out
 }
 
+// UFWCRC is the CRC-16 of the UFW format.
 func UFWCRC(b []byte) uint16 {
 	var crc uint16
 
@@ -103,6 +104,7 @@ func ufwTailSeed(descriptor []byte) uint16 {
 	return seed
 }
 
+// UFWRegion decodes or encodes a scrambled region.
 func UFWRegion(b []byte, seed uint16, offset uint32) []byte {
 	out := make([]byte, len(b))
 	for i := 0; i < len(b); i += 32 {
@@ -260,6 +262,7 @@ func SIPayload(img *Image) ([]byte, error) {
 	return payload, nil
 }
 
+// SIVersion returns the version of a factory SI image, or zero for another one.
 func SIVersion(img *Image) uint16 {
 	return factorySI[fmt.Sprintf("%x", img.Digest)]
 }

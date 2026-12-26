@@ -9,8 +9,8 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
-func TestSISwitchFrame(t *testing.T) {
-	b := siSwitchFrame()
+func TestSwitchFrame(t *testing.T) {
+	b := switchFrame()
 
 	want := make([]byte, 33)
 	copy(want, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2, 0x24})
@@ -19,16 +19,17 @@ func TestSISwitchFrame(t *testing.T) {
 		t.Fatalf("legacy SI SwitchUsb frame incorrect: %x", b)
 	}
 }
-func TestSINormalIdentity(t *testing.T) {
+
+func TestNormalIdentity(t *testing.T) {
 	a := device.Attachment{Kind: firmware.RF, Location: "usb port"}
 
 	id := device.Identity{Main: 0x7154, SI: 0x3518, Version: 0x1048, CRC: 0x1234, UID: [13]byte{0x14, 0x20, 1}}
-	if err := validateSINormalIdentity(a, id, 0x3605); err != nil {
+	if err := validateNormalIdentity(a, id, 0x3605); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7154, SI: 0x3518, Version: 0x1024}} {
-		if validateSINormalIdentity(a, bad, 0x3605) == nil {
+		if validateNormalIdentity(a, bad, 0x3605) == nil {
 			t.Fatal("unverified source accepted")
 		}
 	}
@@ -36,12 +37,12 @@ func TestSINormalIdentity(t *testing.T) {
 	post := id
 
 	post.SI = 0x3605
-	if err := verifySIReturn(a, a, id, post, 0x3605); err != nil {
+	if err := verifyReturn(a, a, id, post, 0x3605); err != nil {
 		t.Fatal(err)
 	}
 
 	post.UID[2]++
-	if verifySIReturn(a, a, id, post, 0x3605) == nil {
+	if verifyReturn(a, a, id, post, 0x3605) == nil {
 		t.Fatal("different board accepted")
 	}
 
@@ -50,12 +51,12 @@ func TestSINormalIdentity(t *testing.T) {
 	b := a
 
 	b.Location = "other port"
-	if verifySIReturn(a, b, id, post, 0x3605) == nil {
+	if verifyReturn(a, b, id, post, 0x3605) == nil {
 		t.Fatal("different port accepted")
 	}
 
 	post.CRC++
-	if verifySIReturn(a, a, id, post, 0x3605) == nil {
+	if verifyReturn(a, a, id, post, 0x3605) == nil {
 		t.Fatal("unexpected RF image accepted")
 	}
 }
@@ -64,28 +65,28 @@ func TestReverseReturn(t *testing.T) {
 	a := device.Attachment{Kind: firmware.RF, Location: "original"}
 
 	old := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048, CRC: 0x1234}
-	if err := validateSINormalIdentity(a, old, 0x3518); err != nil {
+	if err := validateNormalIdentity(a, old, 0x3518); err != nil {
 		t.Fatal(err)
 	}
 
 	post := old
 
 	post.SI = 0x3518
-	if err := verifySIReturn(a, a, old, post, 0x3518); err != nil {
+	if err := verifyReturn(a, a, old, post, 0x3518); err != nil {
 		t.Fatal(err)
 	}
 
-	if verifySIReturn(a, a, old, old, 0x3518) == nil {
+	if verifyReturn(a, a, old, old, 0x3518) == nil {
 		t.Fatal("unchanged source accepted")
 	}
 
 	old.Main = 0x7228
-	if validateSINormalIdentity(a, old, 0x3518) == nil {
+	if validateNormalIdentity(a, old, 0x3518) == nil {
 		t.Fatal("reverse on new Main accepted")
 	}
 }
 
-func TestSISameVersionSourceIdentity(t *testing.T) {
+func TestSameVersionSourceIdentity(t *testing.T) {
 	a := device.Attachment{Kind: firmware.RF, Location: "mock"}
 
 	id := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048}
@@ -106,11 +107,11 @@ func TestSISameVersionSourceIdentity(t *testing.T) {
 	}
 }
 
-func siFixtureImage(want uint16) *firmware.Image {
+func fixtureImage(want uint16) *firmware.Image {
 	return &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(want)}
 }
 
-func TestSITransition(t *testing.T) {
+func TestTransition(t *testing.T) {
 	for _, tc := range []struct {
 		main, old, next uint16
 		ok              bool
@@ -126,7 +127,7 @@ func TestSITransition(t *testing.T) {
 		{0x7228, 0x3605, 0x3518, false},
 		{0x7154, 0x3518, 0x3518, false},
 	} {
-		err := CheckTransition(device.Identity{Main: tc.main, SI: tc.old, Version: 0x1048}, siFixtureImage(tc.next))
+		err := CheckTransition(device.Identity{Main: tc.main, SI: tc.old, Version: 0x1048}, fixtureImage(tc.next))
 		if (err == nil) != tc.ok {
 			t.Errorf("%04x / %04x -> %04x: %v", tc.main, tc.old, tc.next, err)
 		}

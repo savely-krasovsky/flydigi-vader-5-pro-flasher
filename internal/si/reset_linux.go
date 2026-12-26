@@ -19,23 +19,23 @@ func ResetLoader(ctx context.Context, location string) error {
 	}
 	defer release()
 
-	return resetSIOpenLoaderLocked(ctx, location)
+	return resetLoaderLocked(ctx, location)
 }
 
-func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
-	return withSILoaderLocked(ctx, location, true, func(fd int, check func() error) error {
-		xfer := siOpenTransport(fd, check, nil)
+func resetLoaderLocked(ctx context.Context, location string) error {
+	return withLoaderLocked(ctx, location, true, func(fd int, check func() error) error {
+		xfer := sgTransport(fd, check, nil)
 
 		r := make([]byte, 16)
-		if err := xfer(ctx, false, siOpenCDB(0xfc0a, 0, 0, nil), r); err != nil {
+		if err := xfer(ctx, false, loaderCDB(0xfc0a, 0, 0, nil), r); err != nil {
 			return err
 		}
 
-		if err := validateSIOpenNORIdentity(r); err != nil {
+		if err := validateNORIdentity(r); err != nil {
 			return fmt.Errorf("%w; not the verified running BR23 RAM loader; no reset sent", err)
 		}
 
-		if err := xfer(ctx, false, siOpenCDB(0xfc14, 0, 0, nil), r); err != nil {
+		if err := xfer(ctx, false, loaderCDB(0xfc14, 0, 0, nil), r); err != nil {
 			return err
 		}
 
@@ -51,8 +51,8 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		c := siOpenCDB(0xfc0c, 1, 0, nil)
-		h, err := siSGExchange(fd, false, c[:], r)
+		c := loaderCDB(0xfc0c, 1, 0, nil)
+		h, err := sgExchange(fd, false, c[:], r)
 
 		fmt.Println("Requested the public BR23 loader to run its existing app; no flash write. Verify USB re-enumeration and version.")
 

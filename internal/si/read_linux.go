@@ -7,24 +7,24 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
-func withSIOpenDevice(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
+func withDevice(ctx context.Context, location string, action deviceAction) error {
 	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}
 	defer release()
 
-	return withSIOpenDeviceLocked(ctx, location, action)
+	return withDeviceLocked(ctx, location, action)
 }
 
-func withSIOpenDeviceLocked(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
-	return withSILoaderLocked(ctx, location, true, func(fd int, check func() error) error {
+func withDeviceLocked(ctx context.Context, location string, action deviceAction) error {
+	return withLoaderLocked(ctx, location, true, func(fd int, check func() error) error {
 		enabled := false
-		return action(siOpenTransport(fd, check, &enabled), func(v bool) { enabled = v }, check)
+		return action(sgTransport(fd, check, &enabled), func(v bool) { enabled = v }, check)
 	})
 }
 
-func siOpenTransport(fd int, check func() error, writes *bool) siExchange {
+func sgTransport(fd int, check func() error, writes *bool) exchange {
 	return func(ctx context.Context, out bool, cdb [16]byte, data []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -34,11 +34,11 @@ func siOpenTransport(fd int, check func() error, writes *bool) siExchange {
 			return err
 		}
 
-		if err := validateSIOpenCommand(out, cdb, data, writes != nil && *writes); err != nil {
+		if err := validateCommand(out, cdb, data, writes != nil && *writes); err != nil {
 			return err
 		}
 
-		h, err := siSGExchange(fd, out, cdb[:], data)
+		h, err := sgExchange(fd, out, cdb[:], data)
 		if err != nil {
 			return fmt.Errorf("SI SG_IO: %w", err)
 		}

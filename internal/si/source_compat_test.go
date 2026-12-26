@@ -20,17 +20,17 @@ func compatTestPayload(t *testing.T) ([]byte, []byte) {
 		t.Skip("requires stock 3605 UFW")
 	}
 
-	im, e := firmware.Read(p)
-	if e != nil {
-		t.Fatal(e)
+	im, err := firmware.Read(p)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	ref, e := firmware.SIPayload(im)
-	if e != nil {
-		t.Fatal(e)
+	ref, err := firmware.SIPayload(im)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	full := bytes.Repeat([]byte{0xff}, siPhysicalFlashSize)
+	full := bytes.Repeat([]byte{0xff}, physicalFlashSize)
 	copy(full, ref)
 	full[0x7d000] = 0x42
 	full[0x7e000] = 0x11
@@ -38,26 +38,28 @@ func compatTestPayload(t *testing.T) ([]byte, []byte) {
 
 	return full, ref
 }
+
 func compatEncode(full, area []byte) {
-	le.PutUint16(area[34:], firmware.UFWCRC(area[si3605AppOffset:si3605AppOffset+si3605AppLen]))
+	le.PutUint16(area[34:], firmware.UFWCRC(area[appOffset3605:appOffset3605+appLen3605]))
 	le.PutUint16(area[32:], firmware.UFWCRC(area[34:64]))
-	le.PutUint16(area[2:], firmware.UFWCRC(area[32:si3605AreaLen]))
+	le.PutUint16(area[2:], firmware.UFWCRC(area[32:areaLen3605]))
 	le.PutUint16(area, firmware.UFWCRC(area[2:32]))
-	copy(full[si3605AreaBase:], firmware.UFWRegion(area, 0x5f0f, 0))
+	copy(full[areaBase3605:], firmware.UFWRegion(area, 0x5f0f, 0))
 }
-func TestSICompatibleLighting(t *testing.T) {
+
+func TestCompatibleLighting(t *testing.T) {
 	full, ref := compatTestPayload(t)
-	if e := validateSI3605CompatibleLighting(full, ref); e != nil {
-		t.Fatalf("stock rejected: %v", e)
+	if err := validateCompatibleLighting(full, ref); err != nil {
+		t.Fatalf("stock rejected: %v", err)
 	}
 
 	variant := bytes.Clone(full)
-	a := si3605Area(variant)
+	a := area3605(variant)
 	n := 0
 
-	for i := 0; i < si3605AppLen; i++ {
-		if si3605AllowedPaletteByte(i) {
-			a[si3605AppOffset+i] = byte(i % 239)
+	for i := 0; i < appLen3605; i++ {
+		if allowedPaletteByte(i) {
+			a[appOffset3605+i] = byte(i % 239)
 			n++
 		}
 	}
@@ -68,30 +70,30 @@ func TestSICompatibleLighting(t *testing.T) {
 
 	compatEncode(variant, a)
 
-	if verifiedSISourceFlash(variant, 0x3605) {
+	if verifiedSourceFlash(variant, 0x3605) {
 		t.Fatal("modified payload accepted by exact stock guard")
 	}
 
-	if e := validateSI3605CompatibleLighting(variant, ref); e != nil {
-		t.Fatalf("legal palette variant rejected: %v", e)
+	if err := validateCompatibleLighting(variant, ref); err != nil {
+		t.Fatalf("legal palette variant rejected: %v", err)
 	}
 
 	for _, tc := range []struct {
 		name   string
 		change func([]byte)
 	}{
-		{"bad boot", func(b []byte) { b[0] ^= 1 }}, {"bad marker", func(b []byte) { b[firmware.SIFlashSize-1] ^= 1 }}, {"outside declared code", func(b []byte) { b[firmware.SIFlashSize+17] = 0 }}, {"bad crc", func(b []byte) { b[si3605AreaBase] ^= 1 }}, {"corrupt palette", func(b []byte) { b[si3605AreaBase+si3605AppOffset+205659] ^= 1 }},
-		{"arbitrary code with valid CRC", func(b []byte) { a := si3605Area(b); a[si3605AppOffset+10] ^= 1; compatEncode(b, a) }},
-		{"startup black pixel with valid CRC", func(b []byte) { a := si3605Area(b); a[si3605AppOffset+0x320c1+20] ^= 1; compatEncode(b, a) }},
+		{"bad boot", func(b []byte) { b[0] ^= 1 }}, {"bad marker", func(b []byte) { b[firmware.SIFlashSize-1] ^= 1 }}, {"outside declared code", func(b []byte) { b[firmware.SIFlashSize+17] = 0 }}, {"bad crc", func(b []byte) { b[areaBase3605] ^= 1 }}, {"corrupt palette", func(b []byte) { b[areaBase3605+appOffset3605+205659] ^= 1 }},
+		{"arbitrary code with valid CRC", func(b []byte) { a := area3605(b); a[appOffset3605+10] ^= 1; compatEncode(b, a) }},
+		{"startup black pixel with valid CRC", func(b []byte) { a := area3605(b); a[appOffset3605+0x320c1+20] ^= 1; compatEncode(b, a) }},
 		{"cfg change with valid CRC", func(b []byte) {
-			a := si3605Area(b)
+			a := area3605(b)
 			a[218140] ^= 1
 			le.PutUint16(a[66:], firmware.UFWCRC(a[218140:219020]))
 			le.PutUint16(a[64:], firmware.UFWCRC(a[66:96]))
 			compatEncode(b, a)
 		}},
 		{"layout change with valid CRC", func(b []byte) {
-			a := si3605Area(b)
+			a := area3605(b)
 			le.PutUint32(a[100:], 0x7b000)
 			le.PutUint16(a[96:], firmware.UFWCRC(a[98:128]))
 			compatEncode(b, a)
@@ -101,7 +103,7 @@ func TestSICompatibleLighting(t *testing.T) {
 			b := bytes.Clone(variant)
 			tc.change(b)
 
-			if validateSI3605CompatibleLighting(b, ref) == nil {
+			if validateCompatibleLighting(b, ref) == nil {
 				t.Fatal("incompatible source accepted")
 			}
 		})
@@ -110,11 +112,12 @@ func TestSICompatibleLighting(t *testing.T) {
 	tail := bytes.Clone(variant)
 
 	tail[0x7d001] ^= 1
-	if e := validateSI3605CompatibleLighting(tail, ref); e != nil {
-		t.Fatalf("live storage byte change should be preserved, not compared to a different device: %v", e)
+	if err := validateCompatibleLighting(tail, ref); err != nil {
+		t.Fatalf("live storage byte change should be preserved, not compared to a different device: %v", err)
 	}
 }
-func TestSICompatibleSourceOptIn(t *testing.T) {
+
+func TestCompatibleSourceOptIn(t *testing.T) {
 	p := os.Getenv("VADER5_SI_3605")
 	if p == "" {
 		t.Skip("requires stock 3605 UFW")
@@ -125,9 +128,9 @@ func TestSICompatibleSourceOptIn(t *testing.T) {
 		version       uint16
 		enabled, want bool
 	}{{p, 0x3605, true, true}, {"", 0x3605, true, false}, {p, 0x3518, true, false}, {p, 0x3605, false, true}, {"", 0x3605, false, true}} {
-		b, e := CompatibleSourceReference(tc.path, tc.version, tc.enabled)
-		if (e == nil) != tc.want {
-			t.Fatal(tc, e)
+		b, err := CompatibleSourceReference(tc.path, tc.version, tc.enabled)
+		if (err == nil) != tc.want {
+			t.Fatal(tc, err)
 		}
 
 		if !tc.enabled && len(b) != 0 {
@@ -136,9 +139,9 @@ func TestSICompatibleSourceOptIn(t *testing.T) {
 	}
 }
 
-func TestSICompatibleMockFactoryRollback(t *testing.T)    { runSICompatibleMock(t, false) }
-func TestSICompatibleMockSameVersionRestore(t *testing.T) { runSICompatibleMock(t, true) }
-func runSICompatibleMock(t *testing.T, same bool) {
+func TestCompatibleMockFactoryRollback(t *testing.T)    { runCompatibleMock(t, false) }
+func TestCompatibleMockSameVersionRestore(t *testing.T) { runCompatibleMock(t, true) }
+func runCompatibleMock(t *testing.T, same bool) {
 	full, ref := compatTestPayload(t)
 
 	lp, tp := os.Getenv("VADER5_OPEN_LOADER"), os.Getenv("VADER5_SI_3518")
@@ -150,37 +153,37 @@ func runSICompatibleMock(t *testing.T, same bool) {
 		t.Skip("requires stock 3518 UFW and public loader")
 	}
 
-	blob, e := os.ReadFile(lp)
-	if e != nil {
-		t.Fatal(e)
+	blob, err := os.ReadFile(lp)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	target, e := firmware.Read(tp)
-	if e != nil {
-		t.Fatal(e)
+	target, err := firmware.Read(tp)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	want, e := firmware.SIPayload(target)
-	if e != nil {
-		t.Fatal(e)
+	want, err := firmware.SIPayload(target)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	a := si3605Area(full)
+	a := area3605(full)
 
-	for i := 0; i < si3605AppLen; i++ {
-		if si3605AllowedPaletteByte(i) {
-			a[si3605AppOffset+i] = byte(i % 239)
+	for i := 0; i < appLen3605; i++ {
+		if allowedPaletteByte(i) {
+			a[appOffset3605+i] = byte(i % 239)
 		}
 	}
 
 	compatEncode(full, a)
 
 	if same && os.Getenv("VADER5_SI_COMPAT_LOCAL") != "" {
-		var e error
+		var err error
 
-		full, e = os.ReadFile(os.Getenv("VADER5_SI_COMPAT_LOCAL"))
-		if e != nil {
-			t.Fatal(e)
+		full, err = os.ReadFile(os.Getenv("VADER5_SI_COMPAT_LOCAL"))
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 
@@ -208,10 +211,10 @@ func runSICompatibleMock(t *testing.T, same bool) {
 
 			var saved []byte
 
-			access := func(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
+			access := func(ctx context.Context, location string, action deviceAction) error {
 				return action(func(ctx context.Context, out bool, c [16]byte, b []byte) error {
-					if e := validateSIOpenCommand(out, c, b, enabled); e != nil {
-						t.Fatal(e)
+					if err := validateCommand(out, c, b, enabled); err != nil {
+						t.Fatal(err)
 					}
 
 					op := binary.BigEndian.Uint16(c[:2])
@@ -219,9 +222,9 @@ func runSICompatibleMock(t *testing.T, same bool) {
 
 					switch op {
 					case 0xfb06:
-						copy(ram[pos-siROMAddress:], b)
+						copy(ram[pos-loaderAddress:], b)
 					case 0xfd07:
-						copy(b, ram[pos-siROMAddress:])
+						copy(b, ram[pos-loaderAddress:])
 					case 0xfb08:
 						b[0], b[1] = 0xfb, 0x08
 					case 0xfc0a:
@@ -235,7 +238,7 @@ func runSICompatibleMock(t *testing.T, same bool) {
 					case 0xfb01:
 						writes++
 
-						copy(storage[pos:pos+siSectorSize], bytes.Repeat([]byte{0xff}, siSectorSize))
+						copy(storage[pos:pos+sectorSize], bytes.Repeat([]byte{0xff}, sectorSize))
 
 						b[0], b[1] = 0xfb, 0x01
 
@@ -265,32 +268,36 @@ func runSICompatibleMock(t *testing.T, same bool) {
 				reference = ref
 			}
 
-			e := flashSIOpenPrepared(context.Background(), "mock port", blob, target, want, reference, func(b []byte) error { saved = bytes.Clone(b); return nil }, func(*firmware.Image) error { confirmCount++; return nil }, access)
-			if (e == nil) != tc.success || !bytes.Equal(saved, initial) || !bytes.Equal(storage[firmware.SIFlashSize:], initial[firmware.SIFlashSize:]) {
-				t.Fatalf("err=%v writes=%d confirmed=%d", e, writes, confirmCount)
+			err := flashJob{
+				loader: blob, target: target, payload: want, reference: reference,
+				save:    func(b []byte) error { saved = bytes.Clone(b); return nil },
+				confirm: func(*firmware.Image) error { confirmCount++; return nil },
+			}.run(context.Background(), "mock port", access, retryablePrewriteRead)
+			if (err == nil) != tc.success || !bytes.Equal(saved, initial) || !bytes.Equal(storage[firmware.SIFlashSize:], initial[firmware.SIFlashSize:]) {
+				t.Fatalf("err=%v writes=%d confirmed=%d", err, writes, confirmCount)
 			}
 
-			var refusal *siPreWriteRefusal
+			var refusal *preWriteRefusal
 
 			if tc.noop {
-				if writes != 0 || confirmCount != 0 || !errors.Is(e, errSIAlreadyFactory) || !bytes.Equal(storage, initial) {
-					t.Fatal("no-op attempted modification", e)
+				if writes != 0 || confirmCount != 0 || !errors.Is(err, errAlreadyFactory) || !bytes.Equal(storage, initial) {
+					t.Fatal("no-op attempted modification", err)
 				}
 
 				a := device.Attachment{Kind: firmware.RF, Location: "mock"}
 				id := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048}
 
 				resets, waits := 0, 0
-				if e = recoverSIRefusal(context.Background(), a, id, e, func(context.Context, string) error { resets++; return errors.New("mock reset timeout") }, func(context.Context, device.Attachment, device.Identity) error { waits++; return nil }); e != nil || resets != 1 || waits != 1 {
-					t.Fatal("no-op return not verified", e, resets, waits)
+				if err = recoverRefusal(context.Background(), a, id, err, func(context.Context, string) error { resets++; return errors.New("mock reset timeout") }, func(context.Context, device.Attachment, device.Identity) error { waits++; return nil }); err != nil || resets != 1 || waits != 1 {
+					t.Fatal("no-op return not verified", err, resets, waits)
 				}
 			} else if !tc.allow {
-				if writes != 0 || confirmCount != 0 || !errors.As(e, &refusal) {
-					t.Fatal("implicit variant reached write or confirm", e)
+				if writes != 0 || confirmCount != 0 || !errors.As(err, &refusal) {
+					t.Fatal("implicit variant reached write or confirm", err)
 				}
 			} else if tc.fail {
-				if writes != 1 || confirmCount != 1 || errors.As(e, &refusal) {
-					t.Fatal("post-write failure erroneously safe", e)
+				if writes != 1 || confirmCount != 1 || errors.As(err, &refusal) {
+					t.Fatal("post-write failure erroneously safe", err)
 				}
 			} else if writes <= 1 || confirmCount != 1 || !bytes.Equal(storage[:firmware.SIFlashSize], want) {
 				t.Fatal("factory target mismatch")
@@ -300,7 +307,7 @@ func runSICompatibleMock(t *testing.T, same bool) {
 }
 
 // Optional local private fixture; no identifying data embedded in package.
-func TestSICompatibleLocalEvidence(t *testing.T) {
+func TestCompatibleLocalEvidence(t *testing.T) {
 	p := os.Getenv("VADER5_SI_COMPAT_LOCAL")
 	if p == "" {
 		t.Skip("optional local source evidence")
@@ -308,12 +315,12 @@ func TestSICompatibleLocalEvidence(t *testing.T) {
 
 	_, ref := compatTestPayload(t)
 
-	b, e := os.ReadFile(p)
-	if e != nil {
-		t.Fatal(e)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if e = validateSI3605CompatibleLighting(b, ref); e != nil {
-		t.Fatal(e)
+	if err = validateCompatibleLighting(b, ref); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"unsafe"
 )
 
-func siTestAttr(t *testing.T, path, name, value string) {
+func writeAttr(t *testing.T, path, name, value string) {
 	t.Helper()
 
 	if err := os.MkdirAll(path, 0o700); err != nil {
@@ -19,13 +19,13 @@ func siTestAttr(t *testing.T, path, name, value string) {
 	}
 }
 
-func siTestSG(t *testing.T, root, port, sg string) string {
+func makeSG(t *testing.T, root, port, sg string) string {
 	t.Helper()
 
 	p := filepath.Join(port, "1-1:1.0", "host0", "target0:0:0", "0:0:0:0")
-	siTestAttr(t, p, "vendor", "BR23")
-	siTestAttr(t, p, "model", "UBOOT1.00")
-	siTestAttr(t, filepath.Join(root, sg), "dev", "21:0")
+	writeAttr(t, p, "vendor", "BR23")
+	writeAttr(t, p, "model", "UBOOT1.00")
+	writeAttr(t, filepath.Join(root, sg), "dev", "21:0")
 
 	if err := os.Symlink(p, filepath.Join(root, sg, "device")); err != nil {
 		t.Fatal(err)
@@ -34,76 +34,76 @@ func siTestSG(t *testing.T, root, port, sg string) string {
 	return p
 }
 
-func TestFindSISG(t *testing.T) {
+func TestFindSG(t *testing.T) {
 	root := t.TempDir()
 	port := filepath.Join(root, "usb", "1-1")
 	sgRoot := filepath.Join(root, "scsi_generic")
 
-	siTestAttr(t, port, "idVendor", "4c4a")
-	siTestAttr(t, port, "idProduct", "2342")
-	siTestAttr(t, port, "devnum", "12")
-	siTestAttr(t, port, "uevent", "DEVTYPE=usb_device")
-	p := siTestSG(t, sgRoot, port, "sg0")
+	writeAttr(t, port, "idVendor", "4c4a")
+	writeAttr(t, port, "idProduct", "2342")
+	writeAttr(t, port, "devnum", "12")
+	writeAttr(t, port, "uevent", "DEVTYPE=usb_device")
+	p := makeSG(t, sgRoot, port, "sg0")
 
-	got, err := findSISG(port, sgRoot)
+	got, err := findSG(port, sgRoot)
 	if err != nil || got.name != "sg0" || got.devnum != "12" || got.dev != "21:0" {
 		t.Fatalf("unexpected SCSI node: %+v %v", got, err)
 	}
 
 	other := filepath.Join(root, "usb", "1-2")
-	siTestAttr(t, other, "idVendor", "4c4a")
-	siTestAttr(t, other, "idProduct", "2342")
-	siTestAttr(t, other, "devnum", "13")
-	siTestAttr(t, other, "uevent", "DEVTYPE=usb_device")
+	writeAttr(t, other, "idVendor", "4c4a")
+	writeAttr(t, other, "idProduct", "2342")
+	writeAttr(t, other, "devnum", "13")
+	writeAttr(t, other, "uevent", "DEVTYPE=usb_device")
 
-	if _, err := findSISG(other, sgRoot); err == nil {
+	if _, err := findSG(other, sgRoot); err == nil {
 		t.Fatal("selected SCSI node from another port")
 	}
 
-	siTestAttr(t, port, "idProduct", "2401")
+	writeAttr(t, port, "idProduct", "2401")
 
-	if _, err := findSISG(port, sgRoot); err == nil {
+	if _, err := findSG(port, sgRoot); err == nil {
 		t.Fatal("wrong USB identity accepted")
 	}
 
-	siTestAttr(t, port, "idProduct", "2342")
-	siTestAttr(t, p, "model", "OTHER")
+	writeAttr(t, port, "idProduct", "2342")
+	writeAttr(t, p, "model", "OTHER")
 
-	if _, err := findSISG(port, sgRoot); err == nil {
+	if _, err := findSG(port, sgRoot); err == nil {
 		t.Fatal("wrong SCSI model accepted")
 	}
 
-	siTestAttr(t, p, "model", "UBOOT1.00")
-	siTestSG(t, sgRoot, port, "sg1")
+	writeAttr(t, p, "model", "UBOOT1.00")
+	makeSG(t, sgRoot, port, "sg1")
 
-	if _, err := findSISG(port, sgRoot); err == nil {
+	if _, err := findSG(port, sgRoot); err == nil {
 		t.Fatal("ambiguous SCSI nodes accepted")
 	}
 }
 
-func TestSIInquiry(t *testing.T) {
+func TestInquiry(t *testing.T) {
 	b := make([]byte, 36)
 	copy(b[8:16], "BR23    ")
 	copy(b[16:32], "UBOOT1.00       ")
 
-	if err := checkSIInquiry(b, siSGIOHeader{}); err != nil {
+	if err := checkInquiry(b, sgIOHeader{}); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, h := range []siSGIOHeader{
+	for _, h := range []sgIOHeader{
 		{status: 2}, {hostStatus: 1}, {driverStatus: 8}, {info: 1}, {residual: 1}, {residual: -1},
 	} {
-		if err := checkSIInquiry(b, h); err == nil {
+		if err := checkInquiry(b, h); err == nil {
 			t.Fatal("failed SCSI result accepted")
 		}
 	}
 
-	if err := checkSIInquiry(b[:35], siSGIOHeader{}); err == nil {
+	if err := checkInquiry(b[:35], sgIOHeader{}); err == nil {
 		t.Fatal("short inquiry accepted")
 	}
 
 	b[8] = 'X'
-	if err := checkSIInquiry(b, siSGIOHeader{}); err == nil {
+	if err := checkInquiry(b, sgIOHeader{}); err == nil {
 		t.Fatal("wrong inquiry vendor accepted")
 	}
 
@@ -113,16 +113,16 @@ func TestSIInquiry(t *testing.T) {
 		want = 88
 	}
 
-	if unsafe.Sizeof(siSGIOHeader{}) != want {
+	if unsafe.Sizeof(sgIOHeader{}) != want {
 		t.Fatal("incorrect SG_IO structure layout")
 	}
 }
 
-func TestSIInquiryReadDirection(t *testing.T) {
+func TestInquiryReadDirection(t *testing.T) {
 	data := make([]byte, 36)
 	sense := make([]byte, 64)
 	cmd := [6]byte{0x12, 0, 0, 0, 36, 0}
-	h := newSIInquiryHeader(data, sense, &cmd)
+	h := newInquiryHeader(data, sense, &cmd)
 	// Linux SG_DXFER_FROM_DEV == -3; -2 means data OUT and can reset the loader.
 	if h.direction != -3 || h.interfaceID != 'S' || h.transferLen != 36 || h.cmdLen != 6 ||
 		h.maxSense != 64 || h.data != unsafe.Pointer(&data[0]) || h.command != unsafe.Pointer(&cmd[0]) {

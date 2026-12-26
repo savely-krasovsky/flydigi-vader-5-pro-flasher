@@ -13,41 +13,42 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-func TestSIWrittenExpectedStock(t *testing.T) {
+func TestWrittenExpectedStock(t *testing.T) {
 	before, _ := compatTestPayload(t)
 
-	target, e := firmware.Read(getFixture3518(t))
-	if e != nil {
-		t.Fatal(e)
+	target, err := firmware.Read(getFixture3518(t))
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	hash := fmt.Sprintf("%x", sha256.Sum256(before))
 
-	want, e := siExpectedWrittenStock(target, before, hash)
-	if e != nil {
-		t.Fatal(e)
+	want, err := expectedWrittenStock(target, before, hash)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	prefix, e := firmware.SIPayload(target)
-	if e != nil {
-		t.Fatal(e)
+	prefix, err := firmware.SIPayload(target)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	if !bytes.Equal(want[:firmware.SIFlashSize], prefix) || !bytes.Equal(want[firmware.SIFlashSize:], before[firmware.SIFlashSize:]) {
 		t.Fatal("wrong expected bytes")
 	}
 
-	if _, e = siExpectedWrittenStock(target, before, strings.Repeat("0", 64)); e == nil {
+	if _, err = expectedWrittenStock(target, before, strings.Repeat("0", 64)); err == nil {
 		t.Fatal("wrong hash accepted")
 	}
 
 	before[0] ^= 1
-	if _, e = siExpectedWrittenStock(target, before, fmt.Sprintf("%x", sha256.Sum256(before))); e == nil {
+	if _, err = expectedWrittenStock(target, before, fmt.Sprintf("%x", sha256.Sum256(before))); err == nil {
 		t.Fatal("nonstock backup accepted")
 	}
 }
-func TestSIWrittenReadOnlyVerification(t *testing.T) {
-	expected := make([]byte, siPhysicalFlashSize)
+
+func TestWrittenReadOnlyVerification(t *testing.T) {
+	expected := make([]byte, physicalFlashSize)
 	for i := range expected {
 		expected[i] = byte(i * 7)
 	}
@@ -61,7 +62,7 @@ func TestSIWrittenReadOnlyVerification(t *testing.T) {
 	}{{name: "verified", ok: true, reads: 2048}, {name: "read retry", transient: true, ok: true, reads: 2049}, {name: "repeat failure", transient: true, again: true, reads: 2}, {name: "tail differs", mismatch: true, reads: 2048}, {name: "wrong loader", wrongLoader: true}, {name: "detach", transient: true, detach: true, reads: 1}} {
 		t.Run(tc.name, func(t *testing.T) {
 			reads := 0
-			access := func(_ context.Context, l string, action func(siExchange, func(bool), func() error) error) error {
+			access := func(_ context.Context, l string, action deviceAction) error {
 				if l != "original" {
 					t.Fatal("wrong port")
 				}
@@ -95,7 +96,7 @@ func TestSIWrittenReadOnlyVerification(t *testing.T) {
 
 						copy(b, expected[pos:pos+256])
 
-						if tc.mismatch && pos == siPhysicalFlashSize-256 {
+						if tc.mismatch && pos == physicalFlashSize-256 {
 							b[0] ^= 1
 						}
 					default:
@@ -112,9 +113,9 @@ func TestSIWrittenReadOnlyVerification(t *testing.T) {
 				})
 			}
 
-			e := verifySIWrittenWith(context.Background(), "original", expected, access, func(e error) bool { return errors.Is(e, transient) })
-			if (e == nil) != tc.ok || reads != tc.reads {
-				t.Fatal(e, reads)
+			err := verifyWrittenWith(context.Background(), "original", expected, access, func(err error) bool { return errors.Is(err, transient) })
+			if (err == nil) != tc.ok || reads != tc.reads {
+				t.Fatal(err, reads)
 			}
 		})
 	}

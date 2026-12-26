@@ -36,7 +36,7 @@ func TestOpenNORIdentityWhitelist(t *testing.T) {
 			r[2] = tc.kind
 			le.PutUint32(r[4:8], tc.id)
 
-			err := validateSIOpenNORIdentity(r[:tc.length])
+			err := validateNORIdentity(r[:tc.length])
 			if (err == nil) != tc.want {
 				t.Fatalf("NOR response acceptance %v, want %v: %v", err == nil, tc.want, err)
 			}
@@ -49,7 +49,7 @@ func TestOpenNORIdentityWhitelist(t *testing.T) {
 }
 
 func TestOpenReadUnverifiedLoaderNeverTouchesTransport(t *testing.T) {
-	_, err := readSIPhysicalFlash(context.Background(), make([]byte, siOpenLoaderSize), func(context.Context, bool, [16]byte, []byte) error {
+	_, err := readPhysicalFlash(context.Background(), make([]byte, loaderSize), func(context.Context, bool, [16]byte, []byte) error {
 		t.Fatal("unverified loader called transport")
 		return nil
 	})
@@ -76,7 +76,7 @@ func TestOpenReadSimulation(t *testing.T) {
 			n := 0
 			phase := 0
 
-			data, err := readSIPhysicalFlash(context.Background(), blob, func(_ context.Context, out bool, c [16]byte, b []byte) error {
+			data, err := readPhysicalFlash(context.Background(), blob, func(_ context.Context, out bool, c [16]byte, b []byte) error {
 				n++
 				if n == injected {
 					return errors.New("injected failure")
@@ -87,18 +87,18 @@ func TestOpenReadSimulation(t *testing.T) {
 
 				switch op {
 				case 0xfb06, 0xfd07:
-					if phase != 0 || a < siROMAddress || a+512 > siROMAddress+uint32(len(blob)) || len(b) != 512 {
+					if phase != 0 || a < loaderAddress || a+512 > loaderAddress+uint32(len(blob)) || len(b) != 512 {
 						t.Fatal("invalid loader RAM command")
 					}
 
-					offset := a - siROMAddress
+					offset := a - loaderAddress
 					if out {
 						copy(mem[offset:offset+512], b)
 					} else {
 						copy(b, mem[offset:offset+512])
 					}
 				case 0xfb08:
-					if phase != 0 || !bytes.Equal(mem, blob) || out || a != siROMAddress {
+					if phase != 0 || !bytes.Equal(mem, blob) || out || a != loaderAddress {
 						t.Fatal("unverified jump")
 					}
 
@@ -111,7 +111,7 @@ func TestOpenReadSimulation(t *testing.T) {
 					b[0], b[1] = 0xfc, 0x14
 					binary.BigEndian.PutUint32(b[2:6], 256)
 				case 0xfd05:
-					if phase != 1 || out || a+256 > siPhysicalFlashSize || len(b) != 256 {
+					if phase != 1 || out || a+256 > physicalFlashSize || len(b) != 256 {
 						t.Fatal("out of range flash read")
 					}
 
@@ -129,7 +129,7 @@ func TestOpenReadSimulation(t *testing.T) {
 					t.Fatalf("unknown NOR ID allowed subsequent commands: %d %v", n, err)
 				}
 			} else if injected == 0 {
-				if err != nil || len(data) != siPhysicalFlashSize || n != 22*2+3+2*(siPhysicalFlashSize/256) {
+				if err != nil || len(data) != physicalFlashSize || n != 22*2+3+2*(physicalFlashSize/256) {
 					t.Fatalf("read failed %d %v", n, err)
 				}
 			} else if err == nil || n != injected {
@@ -162,7 +162,7 @@ func TestNativeReadStockPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(dump) != siPhysicalFlashSize || len(want) != firmware.SIFlashSize {
+	if len(dump) != physicalFlashSize || len(want) != firmware.SIFlashSize {
 		t.Fatal("unexpected physical dump geometry")
 	}
 

@@ -21,29 +21,33 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
-const br23WindowsID = "USB\\VID_4C4A&PID_2342"
-const ioctlSCSIPassThroughDirect = 0x4d014
-const ioctlStorageQueryProperty = 0x2d1400
+const (
+	br23WindowsID              = "USB\\VID_4C4A&PID_2342"
+	ioctlSCSIPassThroughDirect = 0x4d014
+	ioctlStorageQueryProperty  = 0x2d1400
+)
 
-var diskInterfaceGUID = windows.GUID{Data1: 0x53f56307, Data2: 0xb6bf, Data3: 0x11d0, Data4: [8]byte{0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b}}
-var siSetupAPI = windows.NewLazySystemDLL("setupapi.dll")
-var siEnumInterface = siSetupAPI.NewProc("SetupDiEnumDeviceInterfaces")
-var siInterfaceDetail = siSetupAPI.NewProc("SetupDiGetDeviceInterfaceDetailW")
+var (
+	diskInterfaceGUID            = windows.GUID{Data1: 0x53f56307, Data2: 0xb6bf, Data3: 0x11d0, Data4: [8]byte{0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b}}
+	setupAPI                     = windows.NewLazySystemDLL("setupapi.dll")
+	procEnumDeviceInterfaces     = setupAPI.NewProc("SetupDiEnumDeviceInterfaces")
+	procGetDeviceInterfaceDetail = setupAPI.NewProc("SetupDiGetDeviceInterfaceDetailW")
+)
 
-type siInterfaceData struct {
+type interfaceData struct {
 	size     uint32
 	class    windows.GUID
 	flags    uint32
 	reserved uintptr
 }
 
-type siWindowsDisk struct {
+type disk struct {
 	instance, usbParent, location, path string
 }
 
 // Locate exactly the BR23 USB device at the port reported by normal F5
 // inspect. Never search arbitrary physical drive numbers or drive letters.
-func siWindowsUSB(location string) (string, map[string]string, error) {
+func findBR23USB(location string) (string, map[string]string, error) {
 	var instance string
 
 	parents := make(map[string]string)
@@ -83,21 +87,21 @@ func siWindowsUSB(location string) (string, map[string]string, error) {
 	return instance, parents, err
 }
 
-func siDiskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, string, error) {
+func diskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, string, error) {
 	var info windows.DevInfoData
 
-	id := siInterfaceData{size: uint32(unsafe.Sizeof(siInterfaceData{}))}
+	id := interfaceData{size: uint32(unsafe.Sizeof(interfaceData{}))}
 
-	r, _, e := siEnumInterface.Call(uintptr(set), 0, uintptr(unsafe.Pointer(&diskInterfaceGUID)), uintptr(index), uintptr(unsafe.Pointer(&id)))
+	r, _, err := procEnumDeviceInterfaces.Call(uintptr(set), 0, uintptr(unsafe.Pointer(&diskInterfaceGUID)), uintptr(index), uintptr(unsafe.Pointer(&id)))
 	if r == 0 {
-		return info, "", e
+		return info, "", err
 	}
 
 	var required uint32
 
-	r, _, e = siInterfaceDetail.Call(uintptr(set), uintptr(unsafe.Pointer(&id)), 0, 0, uintptr(unsafe.Pointer(&required)), 0)
-	if r != 0 || !errors.Is(e, windows.ERROR_INSUFFICIENT_BUFFER) || required < 8 || required > 65536 {
-		return info, "", fmt.Errorf("disk interface detail length: %w", e)
+	r, _, err = procGetDeviceInterfaceDetail.Call(uintptr(set), uintptr(unsafe.Pointer(&id)), 0, 0, uintptr(unsafe.Pointer(&required)), 0)
+	if r != 0 || !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) || required < 8 || required > 65536 {
+		return info, "", fmt.Errorf("disk interface detail length: %w", err)
 	}
 
 	detail := make([]uint16, (required+1)/2)
@@ -110,13 +114,13 @@ func siDiskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, strin
 
 	*(*uint32)(unsafe.Pointer(&detail[0])) = cbSize
 	*(*uint32)(unsafe.Pointer(&info)) = uint32(unsafe.Sizeof(info))
-	r, _, e = siInterfaceDetail.Call(uintptr(set), uintptr(unsafe.Pointer(&id)), uintptr(unsafe.Pointer(&detail[0])), uintptr(required), uintptr(unsafe.Pointer(&required)), uintptr(unsafe.Pointer(&info)))
+	r, _, err = procGetDeviceInterfaceDetail.Call(uintptr(set), uintptr(unsafe.Pointer(&id)), uintptr(unsafe.Pointer(&detail[0])), uintptr(required), uintptr(unsafe.Pointer(&required)), uintptr(unsafe.Pointer(&info)))
 	runtime.KeepAlive(id)
 	runtime.KeepAlive(detail)
 	runtime.KeepAlive(info)
 
 	if r == 0 {
-		return info, "", e
+		return info, "", err
 	}
 
 	path := windows.UTF16ToString(detail[2:])
@@ -127,10 +131,10 @@ func siDiskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, strin
 	return info, path, nil
 }
 
-func findSIWindowsDisk(location string) (siWindowsDisk, error) {
-	var found siWindowsDisk
+func findDisk(location string) (disk, error) {
+	var found disk
 
-	instance, parents, err := siWindowsUSB(location)
+	instance, parents, err := findBR23USB(location)
 	if err != nil {
 		return found, err
 	}
@@ -142,7 +146,7 @@ func findSIWindowsDisk(location string) (siWindowsDisk, error) {
 	defer set.Close()
 
 	for i := uint32(0); ; i++ {
-		info, path, err := siDiskDetail(set, i)
+		info, path, err := diskDetail(set, i)
 		if errors.Is(err, windows.ERROR_NO_MORE_ITEMS) {
 			break
 		}
@@ -187,7 +191,7 @@ func findSIWindowsDisk(location string) (siWindowsDisk, error) {
 			return found, errors.New("multiple matching BR23 disk interfaces")
 		}
 
-		found = siWindowsDisk{id, instance, location, path}
+		found = disk{id, instance, location, path}
 	}
 
 	if found.path == "" {
@@ -197,7 +201,7 @@ func findSIWindowsDisk(location string) (siWindowsDisk, error) {
 	return found, nil
 }
 
-type siSPTDirect struct {
+type sptDirect struct {
 	length                                                                uint16
 	scsiStatus, pathID, targetID, lun, cdbLength, senseInfoLength, dataIn byte
 	transferLength, timeout                                               uint32
@@ -205,18 +209,19 @@ type siSPTDirect struct {
 	senseOffset                                                           uint32
 	cdb                                                                   [16]byte
 }
-type siSPTBuffer struct {
-	spt   siSPTDirect
+
+type sptBuffer struct {
+	spt   sptDirect
 	sense [64]byte
 }
 
-func prefillSIWindowsDirectBuffer(out bool, cdb, data, buf []byte) {
+func prefillDirectBuffer(out bool, cdb, data, buf []byte) {
 	if out || (!out && len(cdb) == 16 && cdb[0] == 0xfd && cdb[1] == 0x05) {
 		copy(buf, data)
 	}
 }
 
-func siWindowsTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allowVendorResidual bool) error {
+func diskTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allowVendorResidual bool) error {
 	if len(cdb) < 6 || len(cdb) > 16 || len(data) == 0 || len(data) > 512 {
 		return errors.New("invalid SI pass-through request")
 	}
@@ -236,9 +241,9 @@ func siWindowsTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allo
 	// Preserve caller flash-read prefill in the aligned direct buffer.
 	// Existing zero-initialized flash reads are unchanged; standalone
 	// backup supplies differing canaries to detect residual/no-data.
-	prefillSIWindowsDirectBuffer(out, cdb, data, buf)
+	prefillDirectBuffer(out, cdb, data, buf)
 
-	var packet siSPTBuffer
+	var packet sptBuffer
 
 	p := &packet.spt
 	p.length = uint16(unsafe.Sizeof(*p))
@@ -282,7 +287,7 @@ func siWindowsTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allo
 	return nil
 }
 
-func checkSIWindowsAlignment(h windows.Handle) error {
+func checkDiskAlignment(h windows.Handle) error {
 	// STORAGE_PROPERTY_QUERY{StorageAdapterProperty, PropertyStandardQuery}.
 	q := [12]byte{1}
 
@@ -303,7 +308,7 @@ func checkSIWindowsAlignment(h windows.Handle) error {
 	return nil
 }
 
-func withSIWindowsDisk(ctx context.Context, location string, action func(windows.Handle, func() error) error) error {
+func withDisk(ctx context.Context, location string, action func(windows.Handle, func() error) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -314,21 +319,21 @@ func withSIWindowsDisk(ctx context.Context, location string, action func(windows
 	}
 	defer release()
 
-	return withSIWindowsDiskLocked(ctx, location, action)
+	return withDiskLocked(ctx, location, action)
 }
 
-func withSIWindowsDiskLocked(ctx context.Context, location string, action func(windows.Handle, func() error) error) error {
+func withDiskLocked(ctx context.Context, location string, action func(windows.Handle, func() error) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	d, err := findSIWindowsDisk(location)
+	d, err := findDisk(location)
 	if err != nil {
 		return err
 	}
 
 	check := func() error {
-		now, err := findSIWindowsDisk(location)
+		now, err := findDisk(location)
 		if err != nil {
 			return err
 		}
@@ -345,15 +350,15 @@ func withSIWindowsDiskLocked(ctx context.Context, location string, action func(w
 	readyCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	err = siWaitReady(readyCtx, 4, 500*time.Millisecond, func() error {
-		path, e := windows.UTF16PtrFromString(d.path)
-		if e != nil {
-			return e
+	err = waitReady(readyCtx, 4, 500*time.Millisecond, func() error {
+		path, err := windows.UTF16PtrFromString(d.path)
+		if err != nil {
+			return err
 		}
 
-		local, e := windows.CreateFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
-		if e != nil {
-			return fmt.Errorf("open exact BR23 disk interface (administrator access may be required): %w", e)
+		local, err := windows.CreateFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			return fmt.Errorf("open exact BR23 disk interface (administrator access may be required): %w", err)
 		}
 
 		keep := false
@@ -363,36 +368,36 @@ func withSIWindowsDiskLocked(ctx context.Context, location string, action func(w
 			}
 		}()
 
-		if e = check(); e != nil {
-			return fmt.Errorf("BR23 attachment check failed: %v", e)
+		if err = check(); err != nil {
+			return fmt.Errorf("BR23 attachment check failed: %v", err)
 		}
 
-		if e = checkSIWindowsAlignment(local); e != nil {
-			return e
+		if err = checkDiskAlignment(local); err != nil {
+			return err
 		}
 
 		data := make([]byte, 36)
-		if e = siWindowsTransfer(local, false, []byte{0x12, 0, 0, 0, 36, 0}, data, false); e != nil {
-			return e
+		if err = diskTransfer(local, false, []byte{0x12, 0, 0, 0, 36, 0}, data, false); err != nil {
+			return err
 		}
 
 		if data[0]&0x1f != 0 || strings.TrimSpace(string(data[8:16])) != "BR23" || strings.TrimSpace(string(data[16:32])) != "UBOOT1.00" {
 			return errors.New("unexpected SI SCSI INQUIRY")
 		}
 
-		if e = check(); e != nil {
-			return fmt.Errorf("BR23 attachment check failed: %v", e)
+		if err = check(); err != nil {
+			return fmt.Errorf("BR23 attachment check failed: %v", err)
 		}
 
-		if e = readyCtx.Err(); e != nil {
-			return e
+		if err = readyCtx.Err(); err != nil {
+			return err
 		}
 
 		h = local
 		keep = true
 
 		return nil
-	}, siWindowsTransientStorage, check)
+	}, transientStorageError, check)
 	if err != nil {
 		return err
 	}
@@ -407,23 +412,24 @@ func withSIWindowsDiskLocked(ctx context.Context, location string, action func(w
 // Win32 errors 31 (ERROR_GEN_FAILURE) and 21 (ERROR_NOT_READY) only.
 // USB disconnect, denied access, malformed replies, attachment mismatches,
 // all other failures fail closed. No general retry wrapper around transfers.
-func siWindowsTransientStorage(err error) bool {
+func transientStorageError(err error) bool {
 	return errors.Is(err, windows.ERROR_GEN_FAILURE) || errors.Is(err, windows.ERROR_NOT_READY)
 }
-func siRetryablePrewriteRead(err error) bool { return siWindowsTransientStorage(err) }
 
-func withSIOpenDevice(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
+func retryablePrewriteRead(err error) bool { return transientStorageError(err) }
+
+func withDevice(ctx context.Context, location string, action deviceAction) error {
 	release, err := usb.Lock()
 	if err != nil {
 		return err
 	}
 	defer release()
 
-	return withSIOpenDeviceLocked(ctx, location, action)
+	return withDeviceLocked(ctx, location, action)
 }
 
-func withSIOpenDeviceLocked(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
-	return withSIWindowsDiskLocked(ctx, location, func(h windows.Handle, check func() error) error {
+func withDeviceLocked(ctx context.Context, location string, action deviceAction) error {
+	return withDiskLocked(ctx, location, func(h windows.Handle, check func() error) error {
 		enabled := false
 		xfer := func(ctx context.Context, out bool, cdb [16]byte, data []byte) error {
 			if err := ctx.Err(); err != nil {
@@ -434,11 +440,11 @@ func withSIOpenDeviceLocked(ctx context.Context, location string, action func(si
 				return err
 			}
 
-			if err := validateSIOpenCommand(out, cdb, data, enabled); err != nil {
+			if err := validateCommand(out, cdb, data, enabled); err != nil {
 				return err
 			}
 
-			if err := siWindowsTransfer(h, out, cdb[:], data, true); err != nil {
+			if err := diskTransfer(h, out, cdb[:], data, true); err != nil {
 				return err
 			}
 
@@ -448,12 +454,16 @@ func withSIOpenDeviceLocked(ctx context.Context, location string, action func(si
 		return action(xfer, func(v bool) { enabled = v }, check)
 	})
 }
+
+// ProbeLoader checks that a BR23 loader answers.
 func ProbeLoader(ctx context.Context, location string) error {
-	return withSIWindowsDisk(ctx, location, func(windows.Handle, func() error) error { return nil })
+	return withDisk(ctx, location, func(windows.Handle, func() error) error { return nil })
 }
+
+// ProbeRAM writes, reads and restores one block of RAM.
 func ProbeRAM(ctx context.Context, location string) error {
-	return withSIOpenDevice(ctx, location, func(xfer siExchange, _ func(bool), _ func() error) error {
-		if err := verifySIRAM(ctx, xfer); err != nil {
+	return withDevice(ctx, location, func(xfer exchange, _ func(bool), _ func() error) error {
+		if err := verifyRAM(ctx, xfer); err != nil {
 			return err
 		}
 
@@ -462,6 +472,8 @@ func ProbeRAM(ctx context.Context, location string) error {
 		return nil
 	})
 }
+
+// ResetLoader restarts the firmware from a running loader.
 func ResetLoader(ctx context.Context, location string) error {
 	release, err := usb.Lock()
 	if err != nil {
@@ -469,19 +481,19 @@ func ResetLoader(ctx context.Context, location string) error {
 	}
 	defer release()
 
-	return resetSIOpenLoaderLocked(ctx, location)
+	return resetLoaderLocked(ctx, location)
 }
 
-func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
-	return withSIWindowsDiskLocked(ctx, location, func(h windows.Handle, check func() error) error {
+func resetLoaderLocked(ctx context.Context, location string) error {
+	return withDiskLocked(ctx, location, func(h windows.Handle, check func() error) error {
 		r := make([]byte, 16)
 
-		c := siOpenCDB(0xfc0a, 0, 0, nil)
-		if err := siWindowsTransfer(h, false, c[:], r, true); err != nil {
+		c := loaderCDB(0xfc0a, 0, 0, nil)
+		if err := diskTransfer(h, false, c[:], r, true); err != nil {
 			return err
 		}
 
-		if err := validateSIOpenNORIdentity(r); err != nil {
+		if err := validateNORIdentity(r); err != nil {
 			return fmt.Errorf("%w; unverified running SI RAM loader; no reset sent", err)
 		}
 
@@ -489,8 +501,8 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		c = siOpenCDB(0xfc14, 0, 0, nil)
-		if err := siWindowsTransfer(h, false, c[:], r, true); err != nil {
+		c = loaderCDB(0xfc14, 0, 0, nil)
+		if err := diskTransfer(h, false, c[:], r, true); err != nil {
 			return err
 		}
 
@@ -506,10 +518,10 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		c = siOpenCDB(0xfc0c, 1, 0, nil)
+		c = loaderCDB(0xfc0c, 1, 0, nil)
 
 		fmt.Println("Requesting public BR23 loader restart. Verify controller identity after USB re-enumeration.")
 
-		return siWindowsTransfer(h, false, c[:], r, true)
+		return diskTransfer(h, false, c[:], r, true)
 	})
 }

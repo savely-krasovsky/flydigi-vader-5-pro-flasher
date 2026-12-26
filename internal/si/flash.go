@@ -10,22 +10,27 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-var errSIAlreadyFactory = errors.New("SI already exact factory stock; no writes needed")
+var errAlreadyFactory = errors.New("SI already exact factory stock; no writes needed")
 
-type siDeviceAccess func(context.Context, string, func(siExchange, func(bool), func() error) error) error
+// deviceAction works with an opened chip. Flash writes are refused until enable
+// is called with true, and check fails when the USB attachment has changed.
+type deviceAction func(xfer exchange, enable func(bool), check func() error) error
+
+// deviceAccess opens the chip at a USB location for one action.
+type deviceAccess func(ctx context.Context, location string, action deviceAction) error
 
 // A typed pre-write refusal is created only after verification of the running
 // public loader, two matching canary-prefilled complete reads, and a final
 // exact attachment check. It cannot be constructed by a flash-write failure.
-type siPreWriteRefusal struct {
+type preWriteRefusal struct {
 	reason      error
 	backupSaved bool
 }
 
-func (e *siPreWriteRefusal) Error() string { return e.reason.Error() }
-func (e *siPreWriteRefusal) Unwrap() error { return e.reason }
+func (e *preWriteRefusal) Error() string { return e.reason.Error() }
+func (e *preWriteRefusal) Unwrap() error { return e.reason }
 
-func checkedSIPreWriteRefusal(ctx context.Context, check func() error, reason error, backupSaved bool) error {
+func checkedRefusal(ctx context.Context, check func() error, reason error, backupSaved bool) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%v; cancelled; no flash erase/program, automatic reset not attempted: %w", reason, err)
 	}
@@ -34,35 +39,47 @@ func checkedSIPreWriteRefusal(ctx context.Context, check func() error, reason er
 		return fmt.Errorf("%v; BR23 attachment verification failed; no flash erase/program, automatic reset not attempted: %w", reason, err)
 	}
 
-	return &siPreWriteRefusal{reason: reason, backupSaved: backupSaved}
+	return &preWriteRefusal{reason: reason, backupSaved: backupSaved}
 }
 
-// Inputs were verified and the exclusive backup destination was reserved
-// before entering BR23. No source/target file is reopened after entry.
-func flashSIOpenPrepared(ctx context.Context, location string, blob []byte, target *firmware.Image, targetPayload, reference []byte, save func([]byte) error, confirmation func(*firmware.Image) error, access siDeviceAccess) error {
-	return flashSIOpenPreparedWithRetry(ctx, location, blob, target, targetPayload, reference, save, confirmation, access, siRetryablePrewriteRead)
-}
-func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []byte, target *firmware.Image, targetPayload, reference []byte, save func([]byte) error, confirmation func(*firmware.Image) error, access siDeviceAccess, retryable func(error) bool) error {
-	versionTarget := firmware.SIVersion(target)
-	versionSource := siOppositeVersion(versionTarget)
+// flashJob is one update. The inputs were verified and the exclusive backup
+// destination was reserved before entering BR23, so no file is reopened later.
+type flashJob struct {
+	loader  []byte
+	target  *firmware.Image
+	payload []byte // of the target
 
-	sameStockRestore := versionTarget == 0x3605 && len(reference) > 0
+	// reference is the stock payload that a lighting-only source is compared
+	// with. Without it only an exact factory source is accepted.
+	reference []byte
+
+	save    func([]byte) error
+	confirm func(*firmware.Image) error
+}
+
+// run backs up, confirms, writes and verifies. Only a read that fails with a
+// retryable error is repeated, never a write.
+func (j flashJob) run(ctx context.Context, location string, access deviceAccess, retryable func(error) bool) error {
+	versionTarget := firmware.SIVersion(j.target)
+	versionSource := oppositeVersion(versionTarget)
+
+	sameStockRestore := versionTarget == 0x3605 && len(j.reference) > 0
 	if sameStockRestore {
 		versionSource = 0x3605
 	}
 
 	entered := false
 
-	err := access(ctx, location, func(xfer siExchange, enable func(bool), check func() error) error {
+	err := access(ctx, location, func(xfer exchange, enable func(bool), check func() error) error {
 		entered = true
 
-		if err := prepareSIOpenLoader(ctx, blob, xfer); err != nil {
+		if err := prepareLoader(ctx, j.loader, xfer); err != nil {
 			return fmt.Errorf("pre-write SI loader preparation failed; no flash erase/program, automatic reset not attempted: %w", err)
 		}
 
-		var loaderIdentity siRunningLoaderIdentity
+		var identity loaderIdentity
 
-		before, err := readSIOpenPrewriteBound(ctx, xfer, check, &loaderIdentity, retryable)
+		before, err := readPrewriteBound(ctx, xfer, check, &identity, retryable)
 		if err != nil {
 			return fmt.Errorf("pre-write SI read failed; no erase/program, automatic reset not attempted: %w", err)
 		}
@@ -79,33 +96,33 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 
 		// Unknown SI content still deserves a full private backup. The source
 		// digest gate is unchanged and no confirmation is offered on refusal.
-		if err := save(before); err != nil {
-			return checkedSIPreWriteRefusal(ctx, check, fmt.Errorf("private SI backup could not be saved and verified: %w", err), false)
+		if err := j.save(before); err != nil {
+			return checkedRefusal(ctx, check, fmt.Errorf("private SI backup could not be saved and verified: %w", err), false)
 		}
 
 		fmt.Printf("Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
 
-		if sameStockRestore && verifiedSISourceFlash(before, versionSource) {
-			return checkedSIPreWriteRefusal(ctx, check, errSIAlreadyFactory, true)
+		if sameStockRestore && verifiedSourceFlash(before, versionSource) {
+			return checkedRefusal(ctx, check, errAlreadyFactory, true)
 		}
 
-		if !verifiedSISourceFlash(before, versionSource) {
-			if len(reference) == 0 || versionSource != 0x3605 {
-				return checkedSIPreWriteRefusal(ctx, check, fmt.Errorf("physical flash does not match pinned SHA-256 of exact stock SI %s payload+marker; no writes", firmware.FormatVersion(versionSource)), true)
+		if !verifiedSourceFlash(before, versionSource) {
+			if len(j.reference) == 0 || versionSource != 0x3605 {
+				return checkedRefusal(ctx, check, fmt.Errorf("physical flash does not match pinned SHA-256 of exact stock SI %s payload+marker; no writes", firmware.FormatVersion(versionSource)), true)
 			}
 
-			if err := validateSI3605CompatibleLighting(before, reference); err != nil {
-				return checkedSIPreWriteRefusal(ctx, check, fmt.Errorf("unrecognized SI source, compatibility rejected: %w; no writes", err), true)
+			if err := validateCompatibleLighting(before, j.reference); err != nil {
+				return checkedRefusal(ctx, check, fmt.Errorf("unrecognized SI source, compatibility rejected: %w; no writes", err), true)
 			}
 
 			fmt.Println("Compatible SI 3.6.0.5 lighting-only source validated against exact factory reference; original code/layout/marker unchanged.")
 		}
 
 		fmt.Printf("Verified source SI %s (exact factory or explicitly validated lighting-only), full backup saved and read back.\n", firmware.FormatVersion(versionSource))
-		fmt.Printf("Will program exactly %d bytes from verified SI %s; %d bytes beyond that range will not be written.\n", firmware.SIFlashSize, firmware.FormatVersion(versionTarget), siPhysicalFlashSize-firmware.SIFlashSize)
+		fmt.Printf("Will program exactly %d bytes from verified SI %s; %d bytes beyond that range will not be written.\n", firmware.SIFlashSize, firmware.FormatVersion(versionTarget), physicalFlashSize-firmware.SIFlashSize)
 
-		if err := confirmation(target); err != nil {
-			return checkedSIPreWriteRefusal(ctx, check, err, true)
+		if err := j.confirm(j.target); err != nil {
+			return checkedRefusal(ctx, check, err, true)
 		}
 
 		if err := check(); err != nil {
@@ -116,7 +133,7 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 			return err
 		}
 
-		if err := confirmSIOpenBackupStillExact(ctx, xfer, check, &loaderIdentity, before, retryable); err != nil {
+		if err := confirmBackupStillExact(ctx, xfer, check, &identity, before, retryable); err != nil {
 			return fmt.Errorf("post-confirmation SI recheck failed; no flash erase/program, automatic reset not attempted: %w", err)
 		}
 
@@ -133,7 +150,7 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 		fmt.Println("Starting native Go SI update; do not disconnect or interrupt.")
 		enable(true)
 
-		err = executeSIOpenPlan(ctx, xfer, before, targetPayload)
+		err = executePlan(ctx, xfer, before, j.payload)
 
 		enable(false)
 
@@ -142,11 +159,11 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 		}
 
 		expected := bytes.Clone(before)
-		copy(expected[:firmware.SIFlashSize], targetPayload)
+		copy(expected[:firmware.SIFlashSize], j.payload)
 		// All target bytes and preserved tail are known. With write gate
 		// disabled, validate every byte against its expected-relative canary;
 		// only a transient read transaction may restart, never the program.
-		if err := compareSIOpenExact(ctx, xfer, check, &loaderIdentity, expected, retryable, "post-write SI verification read", "SI post-write bytes differ from exact stock target or saved prior tail", "SI post-write exact verification"); err != nil {
+		if err := compareFlash(ctx, xfer, check, &identity, expected, retryable, postWriteComparison); err != nil {
 			return fmt.Errorf("program finished but postflight verification failed; keep power connected, do not retry writes or reset: %w", err)
 		}
 
@@ -165,11 +182,11 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 // reconstructed physical payload (including its factory marker) and matched
 // byte-for-byte against the saved real 3518 readback. The remaining 290816
 // bytes are not part of this known image and are backed up/preserved unchanged.
-const si3518PhysicalSHA256 = "3abeed4c1de957905f9418c49b7b86050cfb49acba24ff468d83c3fce51d2bf9"
+const physicalSHA256V3518 = "3abeed4c1de957905f9418c49b7b86050cfb49acba24ff468d83c3fce51d2bf9"
 
-const si3605PhysicalSHA256 = "461c04faa6af7949373db25ffbf329e8b45143c6dad10d4cca7bdb1e0a953380"
+const physicalSHA256V3605 = "461c04faa6af7949373db25ffbf329e8b45143c6dad10d4cca7bdb1e0a953380"
 
-func siOppositeVersion(v uint16) uint16 {
+func oppositeVersion(v uint16) uint16 {
 	switch v {
 	case 0x3518:
 		return 0x3605
@@ -180,23 +197,24 @@ func siOppositeVersion(v uint16) uint16 {
 	return 0
 }
 
-func siPhysicalHash(v uint16) string {
+func physicalHash(v uint16) string {
 	switch v {
 	case 0x3518:
-		return si3518PhysicalSHA256
+		return physicalSHA256V3518
 	case 0x3605:
-		return si3605PhysicalSHA256
+		return physicalSHA256V3605
 	}
 
 	return ""
 }
 
-func verifiedSISourceFlash(before []byte, source uint16) bool {
-	return len(before) == siPhysicalFlashSize && siPhysicalHash(source) != "" && fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize])) == siPhysicalHash(source)
+func verifiedSourceFlash(before []byte, source uint16) bool {
+	return len(before) == physicalFlashSize && physicalHash(source) != "" &&
+		fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize])) == physicalHash(source)
 }
 
-func validateOptionalSISource(path string, source uint16) error {
-	if siPhysicalHash(source) == "" {
+func validateOptionalSource(path string, source uint16) error {
+	if physicalHash(source) == "" {
 		return errors.New("unsupported SI source")
 	}
 
@@ -218,7 +236,7 @@ func validateOptionalSISource(path string, source uint16) error {
 		return err
 	}
 
-	if len(payload) != firmware.SIFlashSize || fmt.Sprintf("%x", sha256.Sum256(payload)) != siPhysicalHash(source) {
+	if len(payload) != firmware.SIFlashSize || fmt.Sprintf("%x", sha256.Sum256(payload)) != physicalHash(source) {
 		return errors.New("source container reconstructed payload hash does not match pinned version")
 	}
 

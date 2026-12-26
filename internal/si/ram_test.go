@@ -10,15 +10,15 @@ import (
 )
 
 func TestRAMProbe(t *testing.T) {
-	original := bytes.Repeat([]byte{0x42}, siRAMProbeSize)
+	original := bytes.Repeat([]byte{0x42}, ramProbeSize)
 	for failure := 0; failure <= 6; failure++ {
 		mem := bytes.Clone(original)
 		n := 0
 
-		err := verifySIRAM(context.Background(), func(_ context.Context, out bool, cmd [16]byte, buf []byte) error {
+		err := verifyRAM(context.Background(), func(_ context.Context, out bool, cmd [16]byte, buf []byte) error {
 			n++
 
-			if cmd[2] != 0 || cmd[3] != 1 || cmd[4] != 0x20 || cmd[5] != 0 || len(buf) != siRAMProbeSize {
+			if cmd[2] != 0 || cmd[3] != 1 || cmd[4] != 0x20 || cmd[5] != 0 || len(buf) != ramProbeSize {
 				t.Fatal("out of range RAM command")
 			}
 

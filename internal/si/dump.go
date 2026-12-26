@@ -6,6 +6,7 @@ import (
 	"os"
 )
 
+// Dump saves the full flash of a chip that is already in BR23 mode.
 func Dump(ctx context.Context, location, loaderPath, output string) error {
 	blob, err := os.ReadFile(loaderPath)
 	if err != nil {
@@ -20,12 +21,12 @@ func Dump(ctx context.Context, location, loaderPath, output string) error {
 		return errors.New("output already exists or could not be checked")
 	}
 
-	return withSIOpenDevice(ctx, location, func(xfer siExchange, enable func(bool), check func() error) error {
-		data, err := readSIPhysicalFlash(ctx, blob, xfer)
+	return withDevice(ctx, location, func(xfer exchange, enable func(bool), check func() error) error {
+		data, err := readPhysicalFlash(ctx, blob, xfer)
 		if err != nil {
 			return err
 		}
 
-		return saveSIRead(output, data)
+		return saveFlash(output, data)
 	})
 }

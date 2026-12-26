@@ -64,10 +64,12 @@ func LocationPath(set windows.DevInfo, info *windows.DevInfoData) (string, error
 	return paths[0], nil
 }
 
+// OpenHID opens a HID interface.
 func OpenHID(path string, timeout time.Duration) (*hid.Device, error) {
 	return hid.OpenPath(path, hid.WithReadTimeout(timeout))
 }
 
+// Lock excludes other sessions of this program until it is released.
 func Lock() (func(), error) {
 	name, err := windows.UTF16PtrFromString("Local\\flydigi-vader-5-pro-flasher")
 	if err != nil {
@@ -87,6 +89,7 @@ func Lock() (func(), error) {
 	return func() { windows.CloseHandle(h) }, nil
 }
 
+// Processes lists the names of the running programs.
 func Processes() ([]string, error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {

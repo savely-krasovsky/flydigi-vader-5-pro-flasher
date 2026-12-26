@@ -14,7 +14,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-func TestSIRefusalRecovery(t *testing.T) {
+func TestRefusalRecovery(t *testing.T) {
 	a := device.Attachment{Kind: firmware.RF, Location: "original-port"}
 	id := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048, CRC: 123, UID: [13]byte{1, 2}}
 
@@ -24,11 +24,11 @@ func TestSIRefusalRecovery(t *testing.T) {
 		cancelled, timeout, wrong, recovered bool
 		count                                int
 	}{
-		{"unknown exact read", &siPreWriteRefusal{errors.New("unknown"), true}, false, false, false, true, 1},
-		{"reset timeout but same identity", &siPreWriteRefusal{errors.New("unknown"), true}, false, true, false, true, 1},
-		{"wrong return", &siPreWriteRefusal{errors.New("unknown"), true}, false, true, true, false, 1},
-		{"save failure", &siPreWriteRefusal{errors.New("disk"), false}, false, false, false, true, 1},
-		{"cancel before restart", &siPreWriteRefusal{errors.New("unknown"), true}, true, false, false, false, 0},
+		{"unknown exact read", &preWriteRefusal{errors.New("unknown"), true}, false, false, false, true, 1},
+		{"reset timeout but same identity", &preWriteRefusal{errors.New("unknown"), true}, false, true, false, true, 1},
+		{"wrong return", &preWriteRefusal{errors.New("unknown"), true}, false, true, true, false, 1},
+		{"save failure", &preWriteRefusal{errors.New("disk"), false}, false, false, false, true, 1},
+		{"cancel before restart", &preWriteRefusal{errors.New("unknown"), true}, true, false, false, false, 0},
 		{"uncertain write", errors.New("write failed"), false, false, false, false, 0},
 		{"read failed", errors.New("read failed"), false, false, false, false, 0},
 	} {
@@ -42,7 +42,7 @@ func TestSIRefusalRecovery(t *testing.T) {
 
 			resets, waits := 0, 0
 
-			err := recoverSIRefusal(ctx, a, id, tc.failure, func(_ context.Context, l string) error {
+			err := recoverRefusal(ctx, a, id, tc.failure, func(_ context.Context, l string) error {
 				resets++
 
 				if l != a.Location {
@@ -77,7 +77,7 @@ func TestSIRefusalRecovery(t *testing.T) {
 // Real public loader and factory UFW are supplied externally; no owner dump,
 // no physical transport, no private firmware. The mock rejects any erase or
 // program attempt for unknown, declined or lost-attachment inputs.
-func TestSIRefusalMockTransport(t *testing.T) {
+func TestRefusalMockTransport(t *testing.T) {
 	loaderPath, targetPath, sourcePath := os.Getenv("VADER5_OPEN_LOADER"), os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_SI_3605")
 	if loaderPath == "" || targetPath == "" || sourcePath == "" {
 		t.Skip("provide local pinned factory/public fixtures")
@@ -127,7 +127,7 @@ func TestSIRefusalMockTransport(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			full := bytes.Repeat([]byte{0x71}, siPhysicalFlashSize)
+			full := bytes.Repeat([]byte{0x71}, physicalFlashSize)
 			copy(full, payload)
 
 			if tc.modified {
@@ -138,22 +138,22 @@ func TestSIRefusalMockTransport(t *testing.T) {
 			readN, checks, confirms := 0, 0, 0
 			p := filepath.Join(t.TempDir(), "private.bin")
 
-			d, err := prepareSIBackupDestination(p)
+			d, err := prepareBackupDestination(p)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer d.close()
 
-			access := func(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
+			access := func(ctx context.Context, location string, action deviceAction) error {
 				return action(func(_ context.Context, out bool, c [16]byte, b []byte) error {
 					op := binary.BigEndian.Uint16(c[:2])
 					pos := binary.BigEndian.Uint32(c[2:6])
 
 					switch op {
 					case 0xfb06:
-						copy(ram[pos-siROMAddress:], b)
+						copy(ram[pos-loaderAddress:], b)
 					case 0xfd07:
-						copy(b, ram[pos-siROMAddress:])
+						copy(b, ram[pos-loaderAddress:])
 					case 0xfb08:
 						if !bytes.Equal(ram, blob) {
 							t.Fatal("loader mismatch")
@@ -201,13 +201,13 @@ func TestSIRefusalMockTransport(t *testing.T) {
 					return nil
 				})
 			}
-			failure := flashSIOpenPrepared(ctx, "port", blob, target, targetPayload, nil, func(b []byte) error {
+			failure := flashJob{loader: blob, target: target, payload: targetPayload, save: func(b []byte) error {
 				if tc.saveFail {
 					return errors.New("disk full")
 				}
 
 				return d.save(b)
-			}, func(*firmware.Image) error {
+			}, confirm: func(*firmware.Image) error {
 				confirms++
 
 				if tc.cancelConfirm {
@@ -219,9 +219,9 @@ func TestSIRefusalMockTransport(t *testing.T) {
 				}
 
 				return errors.New("declined")
-			}, access)
+			}}.run(ctx, "port", access, retryablePrewriteRead)
 
-			var refusal *siPreWriteRefusal
+			var refusal *preWriteRefusal
 			if failure == nil || errors.As(failure, &refusal) != tc.typed || confirms != tc.confirmCalls {
 				t.Fatalf("failure=%v typed=%t confirms=%d checks=%d", failure, refusal != nil, confirms, checks)
 			}

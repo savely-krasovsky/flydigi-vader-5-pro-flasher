@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestSIReadinessPolicy(t *testing.T) {
+func TestReadinessPolicy(t *testing.T) {
 	transient := errors.New("Win32 error31")
 	other := errors.New("wrong INQUIRY")
 	disconnect := errors.New("USB detached")
@@ -28,7 +28,7 @@ func TestSIReadinessPolicy(t *testing.T) {
 
 			calls := 0
 
-			err := siWaitReady(ctx, 4, time.Millisecond, func() error {
+			err := waitReady(ctx, 4, time.Millisecond, func() error {
 				calls++
 
 				if tc.cancel {
@@ -44,7 +44,7 @@ func TestSIReadinessPolicy(t *testing.T) {
 				}
 
 				return nil
-			}, func(e error) bool { return errors.Is(e, transient) }, func() error {
+			}, func(err error) bool { return errors.Is(err, transient) }, func() error {
 				if tc.detach && calls > 0 {
 					return disconnect
 				}
@@ -57,7 +57,8 @@ func TestSIReadinessPolicy(t *testing.T) {
 		})
 	}
 }
-func TestSIPrewriteReadRetryPolicy(t *testing.T) {
+
+func TestPrewriteReadRetryPolicy(t *testing.T) {
 	transient := errors.New("Win32 error31")
 	other := errors.New("corrupt data")
 
@@ -73,16 +74,16 @@ func TestSIPrewriteReadRetryPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			calls, checks := 0, 0
 
-			result, e := siReadOnlyRetry(context.Background(), func() ([]byte, error) {
+			result, err := readOnlyRetry(context.Background(), func() ([]byte, error) {
 				calls++
 				if calls == 1 {
 					return []byte{1}, tc.first
 				}
 
 				return []byte{2}, tc.second
-			}, func(e error) bool { return errors.Is(e, transient) }, func() error { checks++; return tc.verify })
-			if calls != tc.calls || checks != tc.checks || (e == nil) != tc.ok {
-				t.Fatal(e, calls, checks)
+			}, func(err error) bool { return errors.Is(err, transient) }, func() error { checks++; return tc.verify })
+			if calls != tc.calls || checks != tc.checks || (err == nil) != tc.ok {
+				t.Fatal(err, calls, checks)
 			}
 
 			if tc.ok && calls == 2 && result[0] != 2 {
@@ -91,11 +92,12 @@ func TestSIPrewriteReadRetryPolicy(t *testing.T) {
 		})
 	}
 }
-func TestSIPrewriteNoLoaderErrorMessage(t *testing.T) {
-	e := flashSIOpenPrepared(context.Background(), "mock", nil, siFixtureImage(0x3518), nil, nil, nil, nil, func(context.Context, string, func(siExchange, func(bool), func() error) error) error {
+
+func TestPrewriteNoLoaderErrorMessage(t *testing.T) {
+	err := flashJob{target: fixtureImage(0x3518)}.run(context.Background(), "mock", func(context.Context, string, deviceAction) error {
 		return errors.New("readiness failure")
-	})
-	if e == nil || !strings.Contains(e.Error(), "public RAM loader not established") || !strings.Contains(e.Error(), "no flash erase/program") {
-		t.Fatal(e)
+	}, retryablePrewriteRead)
+	if err == nil || !strings.Contains(err.Error(), "public RAM loader not established") || !strings.Contains(err.Error(), "no flash erase/program") {
+		t.Fatal(err)
 	}
 }

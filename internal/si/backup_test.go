@@ -15,16 +15,16 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-func TestSIBackupEntryFrame(t *testing.T) {
+func TestBackupEntryFrame(t *testing.T) {
 	old := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048}
 
-	frame, err := siBackupEntryFrame(old)
-	if err != nil || !bytes.Equal(frame, siSwitchFrame()) {
+	frame, err := backupEntryFrame(old)
+	if err != nil || !bytes.Equal(frame, switchFrame()) {
 		t.Fatal("legacy frame changed", err, frame)
 	}
 
 	modern := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048}
-	frame, err = siBackupEntryFrame(modern)
+	frame, err = backupEntryFrame(modern)
 	want := make([]byte, 33)
 	copy(want, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2})
 
@@ -34,7 +34,7 @@ func TestSIBackupEntryFrame(t *testing.T) {
 	}
 
 	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7228, SI: 0x3605, Version: 0x1024}, {Main: 0x7229, SI: 0x3605, Version: 0x1048}} {
-		if _, err := siBackupEntryFrame(bad); err == nil {
+		if _, err := backupEntryFrame(bad); err == nil {
 			t.Fatal("unsupported identity accepted", bad)
 		}
 	}
@@ -42,12 +42,12 @@ func TestSIBackupEntryFrame(t *testing.T) {
 	a := device.Attachment{Kind: firmware.RF, Location: "port"}
 
 	id := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048, CRC: 123, UID: [13]byte{1, 2, 3}}
-	if err := verifySIBackupReturn(a, a, id, id); err != nil {
+	if err := verifyBackupReturn(a, a, id, id); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, altered := range []device.Identity{{Main: 0x7154}, {SI: 0x3518}, {Version: 0x1047}, {CRC: 124}, {UID: [13]byte{4}}} {
-		if verifySIBackupReturn(a, a, id, altered) == nil {
+		if verifyBackupReturn(a, a, id, altered) == nil {
 			t.Fatal("changed normal identity accepted")
 		}
 	}
@@ -55,24 +55,24 @@ func TestSIBackupEntryFrame(t *testing.T) {
 	b := a
 
 	b.Location = "different"
-	if verifySIBackupReturn(a, b, id, id) == nil {
+	if verifyBackupReturn(a, b, id, id) == nil {
 		t.Fatal("changed port accepted")
 	}
 
 	b = a
 
 	b.Kind = firmware.Dongle
-	if validateSIBackupIdentity(b, id) == nil {
+	if validateBackupIdentity(b, id) == nil {
 		t.Fatal("receiver accepted")
 	}
 }
 
-func TestSIBackupAtomicExclusive(t *testing.T) {
+func TestBackupAtomicExclusive(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "backup.bin")
-	data := bytes.Repeat([]byte{0x12}, siPhysicalFlashSize)
+	data := bytes.Repeat([]byte{0x12}, physicalFlashSize)
 
-	d, err := prepareSIBackupDestination(path)
+	d, err := prepareBackupDestination(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,13 +91,13 @@ func TestSIBackupAtomicExclusive(t *testing.T) {
 		t.Fatal("published backup incorrect", err)
 	}
 
-	if _, err = prepareSIBackupDestination(path); err == nil {
+	if _, err = prepareBackupDestination(path); err == nil {
 		t.Fatal("existing output accepted")
 	}
 
 	race := filepath.Join(dir, "race.bin")
 
-	r, err := prepareSIBackupDestination(race)
+	r, err := prepareBackupDestination(race)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestSIBackupAtomicExclusive(t *testing.T) {
 
 	wrong := filepath.Join(dir, "wrong.bin")
 
-	x, err := prepareSIBackupDestination(wrong)
+	x, err := prepareBackupDestination(wrong)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,18 +130,18 @@ func TestSIBackupAtomicExclusive(t *testing.T) {
 	}
 }
 
-func TestSIBackupCanaryReads(t *testing.T) {
+func TestBackupCanaryReads(t *testing.T) {
 	for _, bad := range []string{"", "untouched", "partial", "changed", "error"} {
 		n := 0
 
-		data, err := readSIOpenFlashCanary(t.Context(), func(_ context.Context, out bool, c [16]byte, b []byte) error {
+		data, err := readFlashCanary(t.Context(), func(_ context.Context, out bool, c [16]byte, b []byte) error {
 			n++
 
 			if out || binary.BigEndian.Uint16(c[:2]) != 0xfd05 || len(b) != 256 {
 				t.Fatal("non-read operation")
 			}
 
-			first := n <= siPhysicalFlashSize/256
+			first := n <= physicalFlashSize/256
 
 			want := byte(0xa5)
 			if !first {
@@ -175,7 +175,7 @@ func TestSIBackupCanaryReads(t *testing.T) {
 			return nil
 		})
 		if bad == "" {
-			if err != nil || len(data) != siPhysicalFlashSize || n != 2*siPhysicalFlashSize/256 {
+			if err != nil || len(data) != physicalFlashSize || n != 2*physicalFlashSize/256 {
 				t.Fatal("good reads rejected", err, n)
 			}
 		} else if err == nil {
@@ -184,7 +184,7 @@ func TestSIBackupCanaryReads(t *testing.T) {
 	}
 }
 
-func TestSIBackupTransaction(t *testing.T) {
+func TestBackupTransaction(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		fail           string
@@ -216,8 +216,8 @@ func TestSIBackupTransaction(t *testing.T) {
 			}
 			a := device.Attachment{Kind: firmware.RF, Location: "verified"}
 			id := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048}
-			data := bytes.Repeat([]byte{0x43}, siPhysicalFlashSize)
-			ops := siBackupOps{idle: func() error { return step("idle") }, lock: func() (func(), error) { return func() { _ = step("unlock") }, step("lock") }, discover: func() (device.Attachment, error) { return a, step("discover") }, open: func(device.Attachment) (*device.Session, error) {
+			data := bytes.Repeat([]byte{0x43}, physicalFlashSize)
+			ops := backupOps{idle: func() error { return step("idle") }, lock: func() (func(), error) { return func() { _ = step("unlock") }, step("lock") }, discover: func() (device.Attachment, error) { return a, step("discover") }, open: func(device.Attachment) (*device.Session, error) {
 				return &device.Session{Close: func() {}}, step("open")
 			}, probe: func(context.Context, *device.Session) (device.Identity, error) { return id, step("probe") }, enter: func(_ context.Context, _ *device.Session, i device.Identity) error {
 				if i != id {
@@ -260,7 +260,7 @@ func TestSIBackupTransaction(t *testing.T) {
 
 				return step("wait")
 			}}
-			err := runSIBackup(ctx, nil, tc.currentAllowed, ops)
+			err := runBackup(ctx, nil, tc.currentAllowed, ops)
 
 			wantOK := tc.currentAllowed && tc.fail == ""
 			if (err == nil) != wantOK || !slices.Equal(log, tc.want) {

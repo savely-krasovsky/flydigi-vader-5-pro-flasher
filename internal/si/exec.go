@@ -8,9 +8,9 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-// runSIPlan is transport-independent. The caller provides checked transport
+// runPlan is transport-independent. The caller provides checked transport
 // results and a binding check. It never retries an uncertain action.
-func runSIPlan(ctx context.Context, plan []siStep, check func() error, perform func(context.Context, siStep) (uint16, error)) error {
+func runPlan(ctx context.Context, plan []planStep, check func() error, perform func(context.Context, planStep) (uint16, error)) error {
 	if check == nil || perform == nil || len(plan) == 0 {
 		return errors.New("missing SI plan guard or transport")
 	}
@@ -19,10 +19,10 @@ func runSIPlan(ctx context.Context, plan []siStep, check func() error, perform f
 	for _, step := range plan {
 		n := uint32(step.length)
 		if step.op == 0xfb01 {
-			n = siSectorSize
+			n = sectorSize
 		}
 
-		if step.addr%siSectorSize != 0 || uint64(step.addr)+uint64(n) > firmware.SIFlashSize {
+		if step.addr%sectorSize != 0 || uint64(step.addr)+uint64(n) > firmware.SIFlashSize {
 			return errors.New("SI plan would access a protected or unaligned range")
 		}
 
@@ -32,7 +32,7 @@ func runSIPlan(ctx context.Context, plan []siStep, check func() error, perform f
 				return errors.New("invalid SI sector erase plan")
 			}
 		case 0xfb04, 0xfc13:
-			if n != siSectorSize && (n != 64 || step.addr != 0x1000) {
+			if n != sectorSize && (n != 64 || step.addr != 0x1000) {
 				return errors.New("invalid SI plan payload size")
 			}
 

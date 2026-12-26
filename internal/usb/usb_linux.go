@@ -34,6 +34,7 @@ func CheckIdentity(path string) error {
 	return nil
 }
 
+// Processes lists the names of the running programs.
 func Processes() ([]string, error) {
 	paths, err := filepath.Glob("/proc/[0-9]*/comm")
 	if err != nil {
@@ -58,11 +59,13 @@ func Processes() ([]string, error) {
 	return names, nil
 }
 
+// Attribute reads a sysfs attribute.
 func Attribute(location, name string) (string, error) {
 	b, err := os.ReadFile(filepath.Join(location, name))
 	return strings.TrimSpace(string(b)), err
 }
 
+// Numbers returns the vendor and product ID and the device number.
 func Numbers(location string) (id, devnum string, err error) {
 	var v [3]string
 	for i, name := range []string{"idVendor", "idProduct", "devnum"} {

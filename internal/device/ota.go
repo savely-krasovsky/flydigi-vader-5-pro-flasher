@@ -28,6 +28,7 @@ func blockCRC(p []byte) uint16 {
 	return crc
 }
 
+// Reports splits an image into the OTA reports of a Telink chip.
 func Reports(b []byte) []report {
 	n := (len(b) + 15) / 16
 	out := make([]report, 0, 2+(n+2)/3)
@@ -66,6 +67,7 @@ type port interface {
 	Write(context.Context, []byte) (int, error)
 }
 
+// Write sends one complete report.
 func Write(ctx context.Context, d port, b []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err

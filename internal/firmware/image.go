@@ -1,5 +1,3 @@
-// Package firmware reads and checks the images of all Vader 5 Pro chips. It
-// never accesses a device.
 package firmware
 
 import (
@@ -13,6 +11,7 @@ import (
 	"os"
 )
 
+// Target is a chip that an image is made for.
 type Target string
 
 const (
@@ -37,6 +36,7 @@ func (t Target) Connection() Target {
 
 var le = binary.LittleEndian
 
+// Image is a checked firmware image.
 type Image struct {
 	Target Target
 	Data   []byte
@@ -45,6 +45,7 @@ type Image struct {
 	Legacy bool
 }
 
+// Read reads and checks an image file.
 func Read(path string) (*Image, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -98,6 +99,7 @@ var legacyMainDigests = map[string]string{
 	"3b81a4ad188da14afd97384dae24f5bbd1e1434468a850ec5555eaf1fa3c637d": "7.1.5.4",
 }
 
+// Parse detects the target of an image and checks it.
 func Parse(b []byte) (*Image, error) {
 	if validUFWHeader(b) {
 		return parseSI(b)
@@ -231,6 +233,7 @@ var (
 	LoaderDescriptor = buildLoaderDescriptor()
 )
 
+// FormatVersion formats a BCD version such as 0x7228 as 7.2.2.8.
 func FormatVersion(n uint16) string {
 	return fmt.Sprintf("%x.%x.%x.%x", n>>12, (n>>8)&15, (n>>4)&15, n&15)
 }

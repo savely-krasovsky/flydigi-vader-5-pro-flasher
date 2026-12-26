@@ -9,11 +9,11 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-func TestSIPlanModel(t *testing.T) {
+func TestPlanModel(t *testing.T) {
 	// Synthetic, nonbootable 57-sector flash payload.
 	image := bytes.Repeat([]byte{0x5a}, firmware.SIFlashSize)
 
-	plan, err := buildSIPlanBytes(image)
+	plan, err := buildPlanBytes(image)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,10 +24,10 @@ func TestSIPlanModel(t *testing.T) {
 
 	storage := bytes.Repeat([]byte{0x33}, 0x80000)
 	reserved := bytes.Clone(storage[firmware.SIFlashSize:])
-	run := func(_ context.Context, step siStep) (uint16, error) {
+	run := func(_ context.Context, step planStep) (uint16, error) {
 		switch step.op {
 		case 0xfb01:
-			copy(storage[step.addr:], bytes.Repeat([]byte{0xff}, siSectorSize))
+			copy(storage[step.addr:], bytes.Repeat([]byte{0xff}, sectorSize))
 		case 0xfb04:
 			// SPI NOR: only 1->0 programming without an erase.
 			for i, v := range step.data {
@@ -45,7 +45,7 @@ func TestSIPlanModel(t *testing.T) {
 		return 0, nil
 	}
 
-	if err := runSIPlan(t.Context(), plan, func() error { return nil }, run); err != nil {
+	if err := runPlan(t.Context(), plan, func() error { return nil }, run); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,7 +57,7 @@ func TestSIPlanModel(t *testing.T) {
 	for failure := range plan {
 		calls := 0
 
-		err := runSIPlan(t.Context(), plan, func() error { return nil }, func(_ context.Context, step siStep) (uint16, error) {
+		err := runPlan(t.Context(), plan, func() error { return nil }, func(_ context.Context, step planStep) (uint16, error) {
 			calls++
 
 			if calls == failure+1 {
@@ -73,7 +73,7 @@ func TestSIPlanModel(t *testing.T) {
 
 	// Wrong reported CRC, changed attachment, and invalid protected range.
 	calls := 0
-	if err := runSIPlan(t.Context(), plan, func() error { return nil }, func(_ context.Context, step siStep) (uint16, error) {
+	if err := runPlan(t.Context(), plan, func() error { return nil }, func(_ context.Context, step planStep) (uint16, error) {
 		calls++
 		return step.crc ^ 1, nil
 	}); err == nil || calls != 2 {
@@ -81,7 +81,7 @@ func TestSIPlanModel(t *testing.T) {
 	}
 
 	calls = 0
-	if err := runSIPlan(t.Context(), plan, func() error { return errors.New("changed board") }, func(_ context.Context, _ siStep) (uint16, error) {
+	if err := runPlan(t.Context(), plan, func() error { return errors.New("changed board") }, func(_ context.Context, _ planStep) (uint16, error) {
 		calls++
 		return 0, nil
 	}); err == nil || calls != 0 {
@@ -90,10 +90,10 @@ func TestSIPlanModel(t *testing.T) {
 
 	calls = 0
 
-	bad := append([]siStep{}, plan...)
+	bad := append([]planStep{}, plan...)
 	bad[len(bad)-1].addr = 0x7f000
 
-	if err := runSIPlan(t.Context(), bad, func() error { return nil }, func(_ context.Context, _ siStep) (uint16, error) {
+	if err := runPlan(t.Context(), bad, func() error { return nil }, func(_ context.Context, _ planStep) (uint16, error) {
 		calls++
 		return 0, nil
 	}); err == nil || calls != 0 {

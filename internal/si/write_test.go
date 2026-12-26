@@ -19,23 +19,23 @@ func TestOpenWriteGuard(t *testing.T) {
 		data         []byte
 		ok           bool
 	}{
-		{true, false, siOpenCDB(0xfb04, 0, 256, b), b, false},
-		{true, true, siOpenCDB(0xfb04, 0, 256, b), b, true},
-		{true, true, siOpenCDB(0xfb04, firmware.SIFlashSize, 256, b), b, false},
-		{false, true, siOpenCDB(0xfb01, firmware.SIFlashSize, 0, nil), make([]byte, 16), false},
-		{false, true, siOpenCDB(0xfb02, 0, 0, nil), make([]byte, 16), false},
-		{false, true, siOpenCDB(0xfc12, 0, 0, nil), make([]byte, 16), false},
-		{false, false, siOpenCDB(0xfd05, siPhysicalFlashSize-256, 256, nil), b, true},
-		{false, false, siOpenCDB(0xfd05, siPhysicalFlashSize, 256, nil), b, false},
+		{true, false, loaderCDB(0xfb04, 0, 256, b), b, false},
+		{true, true, loaderCDB(0xfb04, 0, 256, b), b, true},
+		{true, true, loaderCDB(0xfb04, firmware.SIFlashSize, 256, b), b, false},
+		{false, true, loaderCDB(0xfb01, firmware.SIFlashSize, 0, nil), make([]byte, 16), false},
+		{false, true, loaderCDB(0xfb02, 0, 0, nil), make([]byte, 16), false},
+		{false, true, loaderCDB(0xfc12, 0, 0, nil), make([]byte, 16), false},
+		{false, false, loaderCDB(0xfd05, physicalFlashSize-256, 256, nil), b, true},
+		{false, false, loaderCDB(0xfd05, physicalFlashSize, 256, nil), b, false},
 	} {
-		if ok := validateSIOpenCommand(tc.out, tc.c, tc.data, tc.enabled) == nil; ok != tc.ok {
+		if ok := validateCommand(tc.out, tc.c, tc.data, tc.enabled) == nil; ok != tc.ok {
 			t.Fatalf("unexpected CDB guard result for %x", tc.c)
 		}
 	}
 }
 
 func TestOpenWritePlanSimulation(t *testing.T) {
-	source, target := make([]byte, siPhysicalFlashSize), make([]byte, firmware.SIFlashSize)
+	source, target := make([]byte, physicalFlashSize), make([]byte, firmware.SIFlashSize)
 	for i := range source {
 		source[i] = byte(i/256 + 1)
 	}
@@ -65,7 +65,7 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if len(source) != siPhysicalFlashSize || !bytes.Equal(source[:firmware.SIFlashSize], o) {
+		if len(source) != physicalFlashSize || !bytes.Equal(source[:firmware.SIFlashSize], o) {
 			t.Fatal("physical fixture not source image")
 		}
 
@@ -78,7 +78,7 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 			copy(source[:firmware.SIFlashSize], target)
 			target = o
 
-			if !verifiedSISourceFlash(source, 0x3605) {
+			if !verifiedSourceFlash(source, 0x3605) {
 				t.Fatal("simulated 3605 prefix mismatch")
 			}
 		}
@@ -88,10 +88,10 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 		storage := bytes.Clone(source)
 		n := 0
 
-		err := executeSIOpenPlan(context.Background(), func(_ context.Context, out bool, c [16]byte, b []byte) error {
+		err := executePlan(context.Background(), func(_ context.Context, out bool, c [16]byte, b []byte) error {
 			n++
 
-			if err := validateSIOpenCommand(out, c, b, true); err != nil {
+			if err := validateCommand(out, c, b, true); err != nil {
 				t.Fatal(err)
 			}
 

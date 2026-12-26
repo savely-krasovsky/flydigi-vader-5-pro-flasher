@@ -76,9 +76,9 @@ func TestSICompatibleDryRun(t *testing.T) {
 
 			u := updater{discover: func() (device.Attachment, error) { return s.Attachment, nil }, open: func(device.Attachment) (*device.Session, error) { return s, nil }, out: &log, siCompatibleLightingSource: tc.opt, prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { t.Fatal("dry-run tried loader"); return nil, nil }, confirm: func(*firmware.Image) error { t.Fatal("dry-run tried confirmation"); return nil }}
 
-			e := u.run(t.Context(), &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(tc.next)}, false)
-			if (e == nil) != tc.ok || len(cfg.Writes) != 2 || len(ota.Writes) != 1 {
-				t.Fatalf("err=%v config=%d ota=%d log=%s", e, len(cfg.Writes), len(ota.Writes), log.String())
+			err := u.run(t.Context(), &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(tc.next)}, false)
+			if (err == nil) != tc.ok || len(cfg.Writes) != 2 || len(ota.Writes) != 1 {
+				t.Fatalf("err=%v config=%d ota=%d log=%s", err, len(cfg.Writes), len(ota.Writes), log.String())
 			}
 
 			if tc.opt && tc.ok && !strings.Contains(log.String(), "physical payload compatibility NOT checked in dry-run") {
@@ -88,7 +88,7 @@ func TestSICompatibleDryRun(t *testing.T) {
 	}
 
 	img := &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(0x3605)}
-	if e := Run(t.Context(), img, Options{SICompatibleLightingSource: true}); e == nil || !strings.Contains(e.Error(), "reference") {
-		t.Fatal("missing exact source reference not refused before discovery", e)
+	if err := Run(t.Context(), img, Options{SICompatibleLightingSource: true}); err == nil || !strings.Contains(err.Error(), "reference") {
+		t.Fatal("missing exact source reference not refused before discovery", err)
 	}
 }

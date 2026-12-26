@@ -1,4 +1,4 @@
-// Command flydigi-vader-5-pro-flasher inspects and updates the two Telink chips of a Vader 5 Pro F5.
+// Command flydigi-vader-5-pro-flasher inspects and updates the chips of a Vader 5 Pro F5.
 package main
 
 import (
@@ -121,13 +121,21 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 					return execute(ctx, options{cmd: "dump-si-open", path: a[0], loader: a[1], output: a[2]})
 				},
 			},
-			{Name: "verify-si-written", Usage: "read-only verification of an already running BR23 loader after an interrupted stock SI postflight; no RAM reload, jump, erase/program or reset", ArgsUsage: "USB_PORT TARGET_UFW PRIOR_BACKUP", Flags: []cli.Flag{&cli.StringFlag{Name: "backup-sha256", Required: true, Usage: "exact SHA-256 printed for the prior verified full backup"}}, Action: func(ctx context.Context, c *cli.Command) error {
-				if c.NArg() != 3 || c.Args().Get(0) == "" || c.Args().Get(1) == "" || c.Args().Get(2) == "" {
-					return errors.New("verify-si-written requires original USB port, exact target UFW, and prior full backup")
-				}
+			{
+				Name:      "verify-si-written",
+				Usage:     "read-only verification of an already running BR23 loader after an interrupted stock SI postflight; no RAM reload, jump, erase/program or reset",
+				ArgsUsage: "USB_PORT TARGET_UFW PRIOR_BACKUP",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "backup-sha256", Required: true, Usage: "exact SHA-256 printed for the prior verified full backup"},
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 3 || c.Args().Get(0) == "" || c.Args().Get(1) == "" || c.Args().Get(2) == "" {
+						return errors.New("verify-si-written requires original USB port, exact target UFW, and prior full backup")
+					}
 
-				return execute(ctx, options{cmd: "verify-si-written", path: c.Args().Get(0), source: c.Args().Get(1), output: c.Args().Get(2), backupSHA: c.String("backup-sha256")})
-			}},
+					return execute(ctx, options{cmd: "verify-si-written", path: c.Args().Get(0), source: c.Args().Get(1), output: c.Args().Get(2), backupSHA: c.String("backup-sha256")})
+				},
+			},
 			{
 				Name:      "reset-si-open-loader",
 				Usage:     "restart an already running verified public BR23 RAM loader (no flash access)",
@@ -230,8 +238,13 @@ func (o *options) setImage(args []string, detect bool) error {
 	}
 
 	o.target, o.path = firmware.Target(args[0]), args[1]
-	if o.target == firmware.Main || o.target == firmware.RF || o.target == firmware.Dongle || o.target == firmware.SI || detect && o.target == "" {
+	switch o.target {
+	case firmware.Main, firmware.RF, firmware.Dongle, firmware.SI:
 		return nil
+	case "":
+		if detect {
+			return nil
+		}
 	}
 
 	return errors.New("target must be main, rf, dongle or si")
@@ -309,7 +322,14 @@ func execute(ctx context.Context, o options) error {
 	}
 
 	if img.Target == firmware.SI && !o.dry {
-		return si.Update(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource, confirm)
+		return si.Update(ctx, si.UpdateOptions{
+			Loader:                   o.loader,
+			Source:                   o.source,
+			Target:                   o.path,
+			Backup:                   o.output,
+			CompatibleLightingSource: o.compatibleLightingSource,
+			Confirm:                  confirm,
+		})
 	}
 
 	return update.Run(ctx, img, update.Options{

@@ -2,7 +2,7 @@ package si
 
 import "testing"
 
-func TestIsolatedSIUSBTree(t *testing.T) {
+func TestIsolatedUSBTree(t *testing.T) {
 	for _, tt := range []struct {
 		entries []string
 		target  string
@@ -14,7 +14,7 @@ func TestIsolatedSIUSBTree(t *testing.T) {
 		{[]string{"8-1.3:1.0"}, "8-1.3:1.0", false},
 		{[]string{"8-1.3"}, "", false},
 	} {
-		if got := isolatedSIUSBTree(tt.entries, tt.target); got != tt.want {
+		if got := isolatedUSBTree(tt.entries, tt.target); got != tt.want {
 			t.Fatalf("isolation %v target %q = %v", tt.entries, tt.target, got)
 		}
 	}

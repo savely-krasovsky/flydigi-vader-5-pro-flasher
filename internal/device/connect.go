@@ -106,6 +106,7 @@ func pair(location string, infos []hid.DeviceInfo) (Attachment, error) {
 	return a, nil
 }
 
+// Discover finds the only connected controller or receiver.
 func Discover() (Attachment, error) {
 	infos, err := enumerate()
 	if err != nil {
@@ -124,6 +125,7 @@ func Discover() (Attachment, error) {
 	return pair(location, infos)
 }
 
+// Open opens both HID interfaces of a device.
 func Open(a Attachment) (*Session, error) {
 	cfg, err := usb.OpenHID(a.configPath, 3*time.Second)
 	if err != nil {
@@ -151,6 +153,7 @@ func conflicts(process string) bool {
 	return slices.Contains(conflicting, strings.TrimSuffix(strings.ToLower(process), ".exe"))
 }
 
+// EnsureIdle fails while a program that uses the controller is running.
 func EnsureIdle() error {
 	names, err := usb.Processes()
 	if err != nil {

@@ -1,5 +1,3 @@
-// Package device talks to a controller or receiver in normal mode: discovery,
-// identification and the OTA protocol of the two Telink chips.
 package device
 
 import (
@@ -16,17 +14,21 @@ import (
 
 var le = binary.LittleEndian
 
+// Attachment is a connected device: its kind, USB port and HID paths.
 type Attachment struct {
 	Kind                          firmware.Target
 	Location, configPath, OTAPath string
 }
 
+// Identity holds the board ID, the versions and the CRC of the active image of
+// the connected radio chip.
 type Identity struct {
 	UID               [13]byte
 	Main, SI, Version uint16
 	CRC               uint32
 }
 
+// Session is an open device.
 type Session struct {
 	Attachment
 	Config, OTA port
@@ -152,6 +154,7 @@ func configQuery(ctx context.Context, d port, cmd byte, payload ...byte) ([]byte
 	return b, err
 }
 
+// Probe reads the identity without entering update mode.
 func Probe(ctx context.Context, s *Session) (Identity, error) {
 	var id Identity
 

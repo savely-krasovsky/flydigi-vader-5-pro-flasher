@@ -30,37 +30,37 @@ func TestSourceDigestFromFactory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(d) != siPhysicalFlashSize || !bytes.Equal(b, d[:firmware.SIFlashSize]) {
+	if len(d) != physicalFlashSize || !bytes.Equal(b, d[:firmware.SIFlashSize]) {
 		t.Fatal("stock differs from physical source readback")
 	}
 
-	if !verifiedSISourceFlash(d, 0x3518) {
+	if !verifiedSourceFlash(d, 0x3518) {
 		t.Fatalf("stock hash mismatch: %x", sha256.Sum256(b))
 	}
 
-	if err := validateOptionalSISource(p, 0x3518); err != nil {
+	if err := validateOptionalSource(p, 0x3518); err != nil {
 		t.Fatal(err)
 	}
 
 	d[0] ^= 1
-	if verifiedSISourceFlash(d, 0x3518) {
+	if verifiedSourceFlash(d, 0x3518) {
 		t.Fatal("modified source accepted")
 	}
 
 	d[0] ^= 1
 
 	d[firmware.SIFlashSize] ^= 1
-	if !verifiedSISourceFlash(d, 0x3518) {
+	if !verifiedSourceFlash(d, 0x3518) {
 		t.Fatal("protected tail must not influence stock payload validation")
 	}
 }
 
 func TestOptionalSourceValidation(t *testing.T) {
-	if err := validateOptionalSISource("", 0x3518); err != nil {
+	if err := validateOptionalSource("", 0x3518); err != nil {
 		t.Fatal(err)
 	}
 
-	if verifiedSISourceFlash(nil, 0x3518) || verifiedSISourceFlash(make([]byte, siPhysicalFlashSize), 0x3605) {
+	if verifiedSourceFlash(nil, 0x3518) || verifiedSourceFlash(make([]byte, physicalFlashSize), 0x3605) {
 		t.Fatal("non-stock accepted")
 	}
 }
@@ -81,23 +81,23 @@ func TestReverseStockDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d := make([]byte, siPhysicalFlashSize)
+	d := make([]byte, physicalFlashSize)
 	copy(d, b)
 
-	if !verifiedSISourceFlash(d, 0x3605) || verifiedSISourceFlash(d, 0x3518) {
+	if !verifiedSourceFlash(d, 0x3605) || verifiedSourceFlash(d, 0x3518) {
 		t.Fatal("reverse reference mismatch")
 	}
 
-	if err := validateOptionalSISource(p, 0x3605); err != nil {
+	if err := validateOptionalSource(p, 0x3605); err != nil {
 		t.Fatal(err)
 	}
 
-	if validateOptionalSISource(p, 0x3518) == nil {
+	if validateOptionalSource(p, 0x3518) == nil {
 		t.Fatal("wrong optional source accepted")
 	}
 
 	d[15] ^= 1
-	if verifiedSISourceFlash(d, 0x3605) {
+	if verifiedSourceFlash(d, 0x3605) {
 		t.Fatal("corrupt source accepted")
 	}
 }

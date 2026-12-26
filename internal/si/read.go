@@ -14,16 +14,18 @@ import (
 
 var le = binary.LittleEndian
 
-const siOpenLoaderHash = "7384429e33ee1f340fbffe46aa928a0099c163e1374a40f6f9f27468a6f16ddf"
-const siOpenLoaderSize = 11264
-const siPhysicalFlashSize = 524288
+const (
+	loaderSHA256      = "7384429e33ee1f340fbffe46aa928a0099c163e1374a40f6f9f27468a6f16ddf"
+	loaderSize        = 11264
+	physicalFlashSize = 524288
+)
 
 // Public jl-uboot-tool protocol and user-supplied BR23 loader blob.
 // No DLL execution or extraction, and no loader binary redistributed.
 // Host side uses only the explicitly tagged, independently verified commands.
-type siExchange func(context.Context, bool, [16]byte, []byte) error
+type exchange func(context.Context, bool, [16]byte, []byte) error
 
-func siOpenCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
+func loaderCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
 	var c [16]byte
 	for i := range c {
 		c[i] = 0xff
@@ -48,7 +50,7 @@ func siOpenCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
 }
 
 func verifyOpenLoader(blob []byte) error {
-	if len(blob) != siOpenLoaderSize || fmt.Sprintf("%x", sha256.Sum256(blob)) != siOpenLoaderHash {
+	if len(blob) != loaderSize || fmt.Sprintf("%x", sha256.Sum256(blob)) != loaderSHA256 {
 		return errors.New("unverified local BR23 loader blob")
 	}
 
@@ -60,7 +62,7 @@ func verifyOpenLoader(blob []byte) error {
 // raw 13 70 cd 00; the originally supported batch reports 13 71 cd 00.
 // This does not relax the loader checksum, physical flash size, source digest,
 // target image, readback or transport guards.
-func validateSIOpenNORIdentity(reply []byte) error {
+func validateNORIdentity(reply []byte) error {
 	if len(reply) != 16 {
 		return fmt.Errorf("unexpected target NOR identity response length %d (want 16)", len(reply))
 	}
@@ -75,7 +77,7 @@ func validateSIOpenNORIdentity(reply []byte) error {
 
 // Upload only a pinned, publicly distributed RAM loader, verify each packet,
 // and check the NOR identity. It issues no erase, program or key writes itself.
-func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) error {
+func prepareLoader(ctx context.Context, loader []byte, xfer exchange) error {
 	if err := verifyOpenLoader(loader); err != nil {
 		return err
 	}
@@ -85,15 +87,15 @@ func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) er
 	}
 
 	for i := 0; i < len(loader); i += 512 {
-		a := siROMAddress + uint32(i)
+		a := loaderAddress + uint32(i)
 
 		b := bytes.Clone(loader[i : i+512])
-		if err := xfer(ctx, true, siOpenCDB(0xfb06, a, 512, b), b); err != nil {
+		if err := xfer(ctx, true, loaderCDB(0xfb06, a, 512, b), b); err != nil {
 			return fmt.Errorf("RAM loader write at %#x: %w", a, err)
 		}
 
 		back := make([]byte, 512)
-		if err := xfer(ctx, false, siOpenCDB(0xfd07, a, 512, nil), back); err != nil {
+		if err := xfer(ctx, false, loaderCDB(0xfd07, a, 512, nil), back); err != nil {
 			return fmt.Errorf("RAM loader readback at %#x: %w", a, err)
 		}
 
@@ -103,7 +105,7 @@ func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) er
 	}
 
 	reply := make([]byte, 16)
-	if err := xfer(ctx, false, siOpenCDB(0xfb08, siROMAddress, 1, nil), reply); err != nil {
+	if err := xfer(ctx, false, loaderCDB(0xfb08, loaderAddress, 1, nil), reply); err != nil {
 		return fmt.Errorf("RAM loader jump: %w", err)
 	}
 
@@ -111,7 +113,7 @@ func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) er
 		return errors.New("unexpected RAM loader jump response")
 	}
 
-	if err := verifySIRunningLoader(ctx, xfer); err != nil {
+	if err := verifyRunningLoader(ctx, xfer); err != nil {
 		return err
 	}
 
@@ -120,24 +122,24 @@ func prepareSIOpenLoader(ctx context.Context, loader []byte, xfer siExchange) er
 	return nil
 }
 
-type siRunningLoaderIdentity struct{ norID, bufferSize uint32 }
+type loaderIdentity struct{ norID, bufferSize uint32 }
 
-func querySIRunningLoader(ctx context.Context, xfer siExchange) (siRunningLoaderIdentity, error) {
-	var id siRunningLoaderIdentity
+func queryLoader(ctx context.Context, xfer exchange) (loaderIdentity, error) {
+	var id loaderIdentity
 
 	reply := make([]byte, 16)
-	if err := xfer(ctx, false, siOpenCDB(0xfc0a, 0, 0, nil), reply); err != nil {
+	if err := xfer(ctx, false, loaderCDB(0xfc0a, 0, 0, nil), reply); err != nil {
 		return id, err
 	}
 
-	if err := validateSIOpenNORIdentity(reply); err != nil {
+	if err := validateNORIdentity(reply); err != nil {
 		return id, fmt.Errorf("%w; read refused", err)
 	}
 
 	id.norID = le.Uint32(reply[4:8])
 	clear(reply)
 
-	if err := xfer(ctx, false, siOpenCDB(0xfc14, 0, 0, nil), reply); err != nil {
+	if err := xfer(ctx, false, loaderCDB(0xfc14, 0, 0, nil), reply); err != nil {
 		return id, err
 	}
 
@@ -149,20 +151,22 @@ func querySIRunningLoader(ctx context.Context, xfer siExchange) (siRunningLoader
 
 	return id, nil
 }
-func verifySIRunningLoader(ctx context.Context, xfer siExchange) error {
-	_, err := querySIRunningLoader(ctx, xfer)
+
+func verifyRunningLoader(ctx context.Context, xfer exchange) error {
+	_, err := queryLoader(ctx, xfer)
 	return err
 }
-func readSIOpenPrewriteCanary(ctx context.Context, xfer siExchange, check func() error) ([]byte, error) {
-	var identity siRunningLoaderIdentity
-	return readSIOpenPrewriteBound(ctx, xfer, check, &identity, siRetryablePrewriteRead)
+
+func readPrewriteCanary(ctx context.Context, xfer exchange, check func() error) ([]byte, error) {
+	var identity loaderIdentity
+	return readPrewriteBound(ctx, xfer, check, &identity, retryablePrewriteRead)
 }
 
 // Track the exact same queried NOR identity and buffer across the original
 // and post-confirmation reads as well as a single safe retry. An empty value
 // is populated only on the first successful identity query. No mutation may
 // occur in this function; the production caller invokes it before enabling.
-func verifySILoaderBinding(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity) error {
+func verifyLoaderBinding(ctx context.Context, xfer exchange, check func() error, identity *loaderIdentity) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -171,12 +175,12 @@ func verifySILoaderBinding(ctx context.Context, xfer siExchange, check func() er
 		return err
 	}
 
-	now, err := querySIRunningLoader(ctx, xfer)
+	now, err := queryLoader(ctx, xfer)
 	if err != nil {
 		return err
 	}
 
-	if *identity == (siRunningLoaderIdentity{}) {
+	if *identity == (loaderIdentity{}) {
 		*identity = now
 	} else if now != *identity {
 		return errors.New("running loader NOR identity or buffer changed")
@@ -184,13 +188,20 @@ func verifySILoaderBinding(ctx context.Context, xfer siExchange, check func() er
 
 	return check()
 }
-func readSIOpenPrewriteBound(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity, retryable func(error) bool) ([]byte, error) {
-	verify := func() error { return verifySILoaderBinding(ctx, xfer, check, identity) }
+
+func readPrewriteBound(
+	ctx context.Context,
+	xfer exchange,
+	check func() error,
+	identity *loaderIdentity,
+	retryable func(error) bool,
+) ([]byte, error) {
+	verify := func() error { return verifyLoaderBinding(ctx, xfer, check, identity) }
 	if err := verify(); err != nil {
 		return nil, err
 	}
 
-	data, err := siReadOnlyRetry(ctx, func() ([]byte, error) { return readSIOpenFlashCanary(ctx, xfer) }, retryable, verify)
+	data, err := readOnlyRetry(ctx, func() ([]byte, error) { return readFlashCanary(ctx, xfer) }, retryable, verify)
 	if err != nil {
 		return nil, err
 	}
@@ -210,23 +221,54 @@ func readSIOpenPrewriteBound(ctx context.Context, xfer siExchange, check func() 
 // stale prefill, since unlike the initial discovery we know every expected
 // byte. On a transient error start again from address zero with a different
 // nonzero mask. A single mismatched byte is an immediate refusal, no retry.
-func confirmSIOpenBackupStillExact(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity, before []byte, retryable func(error) bool) error {
-	return compareSIOpenExact(ctx, xfer, check, identity, before, retryable, "post-confirmation SI read", "SI physical bytes differ from verified backup after confirmation", "SI pre-erase exact source check")
+func confirmBackupStillExact(
+	ctx context.Context,
+	xfer exchange,
+	check func() error,
+	identity *loaderIdentity,
+	before []byte,
+	retryable func(error) bool,
+) error {
+	return compareFlash(ctx, xfer, check, identity, before, retryable, preEraseComparison)
 }
 
-func compareSIOpenExact(ctx context.Context, xfer siExchange, check func() error, identity *siRunningLoaderIdentity, before []byte, retryable func(error) bool, stage, mismatch, progress string) error {
-	if len(before) != siPhysicalFlashSize || *identity == (siRunningLoaderIdentity{}) {
+// comparison holds the messages of one full flash comparison.
+type comparison struct{ stage, mismatch, progress string }
+
+var (
+	preEraseComparison = comparison{
+		stage:    "post-confirmation SI read",
+		mismatch: "SI physical bytes differ from verified backup after confirmation",
+		progress: "SI pre-erase exact source check",
+	}
+	postWriteComparison = comparison{
+		stage:    "post-write SI verification read",
+		mismatch: "SI post-write bytes differ from exact stock target or saved prior tail",
+		progress: "SI post-write exact verification",
+	}
+)
+
+func compareFlash(
+	ctx context.Context,
+	xfer exchange,
+	check func() error,
+	identity *loaderIdentity,
+	before []byte,
+	retryable func(error) bool,
+	c comparison,
+) error {
+	if len(before) != physicalFlashSize || *identity == (loaderIdentity{}) {
 		return errors.New("missing full verified SI source or original loader identity")
 	}
 
-	verify := func() error { return verifySILoaderBinding(ctx, xfer, check, identity) }
+	verify := func() error { return verifyLoaderBinding(ctx, xfer, check, identity) }
 	if err := verify(); err != nil {
 		return err
 	}
 
 	pass := 0
 
-	_, err := siReadOnlyRetry(ctx, func() ([]byte, error) {
+	_, err := readOnlyRetry(ctx, func() ([]byte, error) {
 		mask := byte(0xa5)
 		if pass > 0 {
 			mask = 0x5a
@@ -245,16 +287,16 @@ func compareSIOpenExact(ctx context.Context, xfer siExchange, check func() error
 				page[i] = v ^ mask
 			}
 
-			if err := xfer(ctx, false, siOpenCDB(0xfd05, uint32(off), 256, nil), page); err != nil {
-				return nil, fmt.Errorf("%s at %#x: %w", stage, off, err)
+			if err := xfer(ctx, false, loaderCDB(0xfd05, uint32(off), 256, nil), page); err != nil {
+				return nil, fmt.Errorf("%s at %#x: %w", c.stage, off, err)
 			}
 
 			if !bytes.Equal(page, expected) {
-				return nil, fmt.Errorf("%s at page %#x", mismatch, off)
+				return nil, fmt.Errorf("%s at page %#x", c.mismatch, off)
 			}
 
 			if (off+len(page))%(64*1024) == 0 {
-				fmt.Printf("%s: %d / %d KiB.\n", progress, (off+len(page))/1024, len(before)/1024)
+				fmt.Printf("%s: %d / %d KiB.\n", c.progress, (off+len(page))/1024, len(before)/1024)
 			}
 		}
 
@@ -267,11 +309,11 @@ func compareSIOpenExact(ctx context.Context, xfer siExchange, check func() error
 	return verify()
 }
 
-func readSIOpenFlash(ctx context.Context, xfer siExchange) ([]byte, error) {
+func readFlash(ctx context.Context, xfer exchange) ([]byte, error) {
 	read := func() ([]byte, error) {
-		data := make([]byte, siPhysicalFlashSize)
+		data := make([]byte, physicalFlashSize)
 		for i := 0; i < len(data); i += 256 {
-			if err := xfer(ctx, false, siOpenCDB(0xfd05, uint32(i), 256, nil), data[i:i+256]); err != nil {
+			if err := xfer(ctx, false, loaderCDB(0xfd05, uint32(i), 256, nil), data[i:i+256]); err != nil {
 				return nil, fmt.Errorf("read flash at %#x: %w", i, err)
 			}
 		}
@@ -301,11 +343,11 @@ func readSIOpenFlash(ctx context.Context, xfer siExchange) ([]byte, error) {
 // Unlike the flash path, standalone backup may legitimately see unknown
 // content. Opposite prefill canaries catch untouched or partial read buffers
 // even if a vendor residual quirk reports a successful full transfer.
-func readSIOpenFlashCanary(ctx context.Context, xfer siExchange) ([]byte, error) {
+func readFlashCanary(ctx context.Context, xfer exchange) ([]byte, error) {
 	read := func(canary byte) ([]byte, error) {
-		data := bytes.Repeat([]byte{canary}, siPhysicalFlashSize)
+		data := bytes.Repeat([]byte{canary}, physicalFlashSize)
 		for i := 0; i < len(data); i += 256 {
-			if err := xfer(ctx, false, siOpenCDB(0xfd05, uint32(i), 256, nil), data[i:i+256]); err != nil {
+			if err := xfer(ctx, false, loaderCDB(0xfd05, uint32(i), 256, nil), data[i:i+256]); err != nil {
 				return nil, fmt.Errorf("backup read flash at %#x: %w", i, err)
 			}
 
@@ -334,15 +376,15 @@ func readSIOpenFlashCanary(ctx context.Context, xfer siExchange) ([]byte, error)
 	return first, nil
 }
 
-func readSIPhysicalFlash(ctx context.Context, loader []byte, xfer siExchange) ([]byte, error) {
-	if err := prepareSIOpenLoader(ctx, loader, xfer); err != nil {
+func readPhysicalFlash(ctx context.Context, loader []byte, xfer exchange) ([]byte, error) {
+	if err := prepareLoader(ctx, loader, xfer); err != nil {
 		return nil, err
 	}
 
-	return readSIOpenFlash(ctx, xfer)
+	return readFlash(ctx, xfer)
 }
 
-func saveSIRead(path string, data []byte) error {
+func saveFlash(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

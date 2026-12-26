@@ -9,9 +9,9 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 )
 
-func requestSIEntry(ctx context.Context, s *device.Session) error {
+func requestEntry(ctx context.Context, s *device.Session) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	return device.Write(ctx, s.Config, siSwitchFrame())
+	return device.Write(ctx, s.Config, switchFrame())
 }

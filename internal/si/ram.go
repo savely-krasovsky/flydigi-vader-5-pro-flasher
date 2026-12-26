@@ -12,16 +12,16 @@ import (
 )
 
 const (
-	siRAMProbeSize        = 512
-	siROMAddress   uint32 = 0x12000
+	ramProbeSize         = 512
+	loaderAddress uint32 = 0x12000
 )
 
 // The public JL UBOOT ROM protocol pads the CDB with 0xff. A single fixed
 // volatile address in BR23 RAM is checked; the command never jumps or
 // touches persistent flash, chip keys, or device-specific metadata.
-func siRAMProbeCDB(out bool, data []byte) ([16]byte, error) {
+func ramProbeCDB(out bool, data []byte) ([16]byte, error) {
 	var c [16]byte
-	if len(data) != siRAMProbeSize {
+	if len(data) != ramProbeSize {
 		return c, errors.New("invalid SI RAM probe block size")
 	}
 
@@ -30,8 +30,8 @@ func siRAMProbeCDB(out bool, data []byte) ([16]byte, error) {
 	}
 
 	c[0], c[1] = 0xfd, 0x07
-	binary.BigEndian.PutUint32(c[2:6], siROMAddress)
-	binary.BigEndian.PutUint16(c[6:8], siRAMProbeSize)
+	binary.BigEndian.PutUint32(c[2:6], loaderAddress)
+	binary.BigEndian.PutUint16(c[6:8], ramProbeSize)
 
 	if out {
 		c[0], c[1], c[8] = 0xfb, 0x06, 0
@@ -41,7 +41,7 @@ func siRAMProbeCDB(out bool, data []byte) ([16]byte, error) {
 	return c, nil
 }
 
-func verifySIRAM(ctx context.Context, exchange func(context.Context, bool, [16]byte, []byte) error) error {
+func verifyRAM(ctx context.Context, exchange func(context.Context, bool, [16]byte, []byte) error) error {
 	if exchange == nil {
 		return errors.New("missing SI RAM transport")
 	}
@@ -51,7 +51,7 @@ func verifySIRAM(ctx context.Context, exchange func(context.Context, bool, [16]b
 			return err
 		}
 
-		c, err := siRAMProbeCDB(out, buf)
+		c, err := ramProbeCDB(out, buf)
 		if err != nil {
 			return err
 		}
@@ -59,7 +59,7 @@ func verifySIRAM(ctx context.Context, exchange func(context.Context, bool, [16]b
 		return exchange(ctx, out, c, buf)
 	}
 
-	first, second := make([]byte, siRAMProbeSize), make([]byte, siRAMProbeSize)
+	first, second := make([]byte, ramProbeSize), make([]byte, ramProbeSize)
 	if err := transfer(false, first); err != nil {
 		return fmt.Errorf("initial RAM read: %w", err)
 	}
@@ -72,7 +72,7 @@ func verifySIRAM(ctx context.Context, exchange func(context.Context, bool, [16]b
 		return errors.New("SI RAM reads differ; no write attempted")
 	}
 
-	challenge := make([]byte, siRAMProbeSize)
+	challenge := make([]byte, ramProbeSize)
 	if _, err := rand.Read(challenge); err != nil {
 		return err
 	}

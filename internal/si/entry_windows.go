@@ -8,12 +8,12 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 )
 
-func enterSIPlatform(ctx context.Context, s *device.Session) error {
-	return enterSIPlatformWith(ctx, s, requestSIEntry)
+func enterBR23(ctx context.Context, s *device.Session) error {
+	return enterBR23With(ctx, s, requestEntry)
 }
 
-func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(context.Context, *device.Session) error) error {
-	return withWindowsSIEntryPrivilege(siWindowsProcessElevated, func() error {
+func enterBR23With(ctx context.Context, s *device.Session, request func(context.Context, *device.Session) error) error {
+	return withAdmin(processElevated, func() error {
 		location := s.Location
 		if err := request(ctx, s); err != nil {
 			return err
@@ -25,7 +25,7 @@ func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(co
 		defer cancel()
 
 		for {
-			if _, err := findSIWindowsDisk(location); err == nil {
+			if _, err := findDisk(location); err == nil {
 				return nil
 			}
 

@@ -2,4 +2,4 @@
 
 package si
 
-func siRetryablePrewriteRead(error) bool { return false }
+func retryablePrewriteRead(error) bool { return false }

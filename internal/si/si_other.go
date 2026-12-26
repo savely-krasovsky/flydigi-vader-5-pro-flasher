@@ -9,34 +9,37 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 )
 
+// ProbeLoader checks that a BR23 loader answers.
 func ProbeLoader(_ context.Context, _ string) error {
-	return errors.New("native SI loader inspection is currently supported only on Linux")
+	return errors.New("native SI loader inspection is supported only on Linux and Windows")
 }
 
+// ProbeRAM writes, reads and restores one block of RAM.
 func ProbeRAM(_ context.Context, _ string) error {
-	return errors.New("native SI RAM inspection is currently supported only on Linux")
+	return errors.New("native SI RAM inspection is supported only on Linux and Windows")
 }
 
-func withSIOpenDevice(_ context.Context, _ string, _ func(siExchange, func(bool), func() error) error) error {
+func withDevice(_ context.Context, _ string, _ deviceAction) error {
 	return errors.New("native SI access currently supports Linux and experimental Windows")
 }
 
+// ResetLoader restarts the firmware from a running loader.
 func ResetLoader(_ context.Context, _ string) error {
-	return errors.New("native SI loader reset is currently supported only on Linux")
+	return errors.New("native SI loader reset is supported only on Linux and Windows")
 }
 
-func withSIOpenDeviceLocked(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
-	return withSIOpenDevice(ctx, location, action)
+func withDeviceLocked(ctx context.Context, location string, action deviceAction) error {
+	return withDevice(ctx, location, action)
 }
 
-func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
+func resetLoaderLocked(ctx context.Context, location string) error {
 	return ResetLoader(ctx, location)
 }
 
-func enterSIPlatform(_ context.Context, _ *device.Session) error {
+func enterBR23(_ context.Context, _ *device.Session) error {
 	return errors.New("native SI mode entry not supported on this OS")
 }
 
-func enterSIPlatformWith(_ context.Context, _ *device.Session, _ func(context.Context, *device.Session) error) error {
+func enterBR23With(_ context.Context, _ *device.Session, _ func(context.Context, *device.Session) error) error {
 	return errors.New("native SI mode entry not supported on this OS")
 }

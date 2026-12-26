@@ -18,7 +18,7 @@ import (
 
 // Refuse to alter interface defaults on a bus with unrelated devices.
 // Only the target, its ancestor hub chain and the root hub may be present.
-func isolatedSIUSBTree(entries []string, target string) bool {
+func isolatedUSBTree(entries []string, target string) bool {
 	if target == "" || strings.Contains(target, ":") {
 		return false
 	}
@@ -42,11 +42,12 @@ func isolatedSIUSBTree(entries []string, target string) bool {
 
 	return seen
 }
-func enterSIPlatform(ctx context.Context, s *device.Session) error {
-	return enterSIPlatformWith(ctx, s, requestSIEntry)
+
+func enterBR23(ctx context.Context, s *device.Session) error {
+	return enterBR23With(ctx, s, requestEntry)
 }
 
-func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(context.Context, *device.Session) error) (err error) {
+func enterBR23With(ctx context.Context, s *device.Session, request func(context.Context, *device.Session) error) (err error) {
 	loc, err := filepath.EvalSymlinks(s.Location)
 	if err != nil {
 		return err
@@ -72,7 +73,7 @@ func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(co
 		names = append(names, filepath.Base(e))
 	}
 
-	if !isolatedSIUSBTree(names, base) {
+	if !isolatedUSBTree(names, base) {
 		return errors.New("SI entry requires a USB bus with only the controller and its upstream hubs: disconnect the other devices of this bus or use a port of another USB host controller (an extra hub does not help)")
 	}
 
@@ -108,12 +109,12 @@ func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(co
 
 	iface := filepath.Join(loc, base+":1.0")
 	for {
-		id, _, e := usb.Numbers(loc)
-		if e == nil && id == siLoaderUSB {
-			class, e := usb.Attribute(iface, "bInterfaceClass")
+		id, _, idErr := usb.Numbers(loc)
+		if idErr == nil && id == loaderUSB {
+			class, classErr := usb.Attribute(iface, "bInterfaceClass")
 
-			auth, e2 := usb.Attribute(iface, "authorized")
-			if e == nil && e2 == nil {
+			auth, authErr := usb.Attribute(iface, "authorized")
+			if classErr == nil && authErr == nil {
 				if class != "08" || auth != "0" {
 					return errors.New("unexpected BR23 interface identity or authorization")
 				}
@@ -140,7 +141,7 @@ func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(co
 	}
 
 	id, _, err := usb.Numbers(loc)
-	if err != nil || id != siLoaderUSB {
+	if err != nil || id != loaderUSB {
 		return errors.New("BR23 changed before interface authorization")
 	}
 
@@ -158,7 +159,7 @@ func enterSIPlatformWith(ctx context.Context, s *device.Session, request func(co
 	defer cancelSG()
 
 	for {
-		if _, err := findSISG(loc, "/sys/class/scsi_generic"); err == nil {
+		if _, err := findSG(loc, "/sys/class/scsi_generic"); err == nil {
 			return nil
 		}
 

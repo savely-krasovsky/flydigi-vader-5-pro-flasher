@@ -18,14 +18,14 @@ import (
 )
 
 const (
-	siLoaderUSB = "4c4a:2342"
+	loaderUSB = "4c4a:2342"
 	// Linux UAPI <scsi/sg.h>: SG_IO, SG_DXFER_FROM_DEV and SG_DXFER_TO_DEV.
-	siSGIO               = 0x2285
-	siSGFromDevice int32 = -3
-	siSGToDevice   int32 = -2
+	sgIO               = 0x2285
+	sgFromDevice int32 = -3
+	sgToDevice   int32 = -2
 )
 
-type siSG struct {
+type sgNode struct {
 	name, location, devnum, sysDevice, dev string
 }
 
@@ -42,8 +42,8 @@ func nearestUSBDevice(path string) (string, error) {
 
 // Select only the BR23 SCSI generic node at the previously inspected physical
 // USB port. Never fall back to another port, a block device or the first disk.
-func findSISG(location, sgRoot string) (siSG, error) {
-	var out siSG
+func findSG(location, sgRoot string) (sgNode, error) {
+	var out sgNode
 
 	location, err := filepath.EvalSymlinks(location)
 	if err != nil {
@@ -55,8 +55,8 @@ func findSISG(location, sgRoot string) (siSG, error) {
 		return out, err
 	}
 
-	if id != siLoaderUSB {
-		return out, fmt.Errorf("expected SI loader %s at the specified port, got %s", siLoaderUSB, id)
+	if id != loaderUSB {
+		return out, fmt.Errorf("expected SI loader %s at the specified port, got %s", loaderUSB, id)
 	}
 
 	entries, err := os.ReadDir(sgRoot)
@@ -96,15 +96,15 @@ func findSISG(location, sgRoot string) (siSG, error) {
 		}
 
 		if vendor != "BR23" || model != "UBOOT1.00" || out.name != "" {
-			return siSG{}, errors.New("unexpected or multiple SCSI devices for SI loader port")
+			return sgNode{}, errors.New("unexpected or multiple SCSI devices for SI loader port")
 		}
 
 		dev, err := usb.Attribute(filepath.Join(sgRoot, name), "dev")
 		if err != nil {
-			return siSG{}, err
+			return sgNode{}, err
 		}
 
-		out = siSG{name, location, devnum, path, dev}
+		out = sgNode{name, location, devnum, path, dev}
 	}
 
 	if out.name == "" {
@@ -116,7 +116,7 @@ func findSISG(location, sgRoot string) (siSG, error) {
 
 // Linux UAPI sg_io_hdr_t. Pointers are native-width on supported architectures.
 // This operation is intentionally restricted to standard SCSI INQUIRY.
-type siSGIOHeader struct {
+type sgIOHeader struct {
 	interfaceID, direction                        int32
 	cmdLen, maxSense                              byte
 	iovecCount                                    uint16
@@ -132,29 +132,29 @@ type siSGIOHeader struct {
 }
 
 // Keep the Linux transfer direction and CDB construction independently testable.
-func newSIInquiryHeader(data, sense []byte, cmd *[6]byte) siSGIOHeader {
-	return siSGIOHeader{
-		interfaceID: 'S', direction: siSGFromDevice, cmdLen: byte(len(cmd)), maxSense: byte(len(sense)),
+func newInquiryHeader(data, sense []byte, cmd *[6]byte) sgIOHeader {
+	return sgIOHeader{
+		interfaceID: 'S', direction: sgFromDevice, cmdLen: byte(len(cmd)), maxSense: byte(len(sense)),
 		transferLen: uint32(len(data)), data: unsafe.Pointer(unsafe.SliceData(data)),
 		command: unsafe.Pointer(&cmd[0]), sense: unsafe.Pointer(unsafe.SliceData(sense)), timeout: 5000,
 	}
 }
 
-// siSGExchange runs one SG_IO request with a five-second limit and returns
+// sgExchange runs one SG_IO request with a five-second limit and returns
 // the completed header. The caller judges the status and the residual.
-func siSGExchange(fd int, out bool, cdb, data []byte) (siSGIOHeader, error) {
-	dir := siSGFromDevice
+func sgExchange(fd int, out bool, cdb, data []byte) (sgIOHeader, error) {
+	dir := sgFromDevice
 	if out {
-		dir = siSGToDevice
+		dir = sgToDevice
 	}
 
 	sense := make([]byte, 64)
-	h := siSGIOHeader{
+	h := sgIOHeader{
 		interfaceID: 'S', direction: dir, cmdLen: byte(len(cdb)), maxSense: byte(len(sense)),
 		transferLen: uint32(len(data)), data: unsafe.Pointer(unsafe.SliceData(data)),
 		command: unsafe.Pointer(unsafe.SliceData(cdb)), sense: unsafe.Pointer(unsafe.SliceData(sense)), timeout: 5000,
 	}
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), siSGIO, uintptr(unsafe.Pointer(&h)))
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), sgIO, uintptr(unsafe.Pointer(&h)))
 
 	runtime.KeepAlive(data)
 	runtime.KeepAlive(cdb)
@@ -167,7 +167,7 @@ func siSGExchange(fd int, out bool, cdb, data []byte) (siSGIOHeader, error) {
 	return h, nil
 }
 
-func checkSIInquiry(b []byte, h siSGIOHeader) error {
+func checkInquiry(b []byte, h sgIOHeader) error {
 	if h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 || h.info&1 != 0 || h.residual != 0 {
 		return fmt.Errorf("SI INQUIRY incomplete or failed (status=%d host=%d driver=%d resid=%d)", h.status, h.hostStatus, h.driverStatus, h.residual)
 	}
@@ -180,11 +180,12 @@ func checkSIInquiry(b []byte, h siSGIOHeader) error {
 	return nil
 }
 
+// ProbeLoader checks that a BR23 loader answers.
 func ProbeLoader(ctx context.Context, location string) error {
-	return withSILoader(ctx, location, false, nil)
+	return withLoader(ctx, location, false, nil)
 }
 
-func withSILoader(ctx context.Context, location string, writeRAM bool, action func(int, func() error) error) error {
+func withLoader(ctx context.Context, location string, writeRAM bool, action func(int, func() error) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -195,10 +196,10 @@ func withSILoader(ctx context.Context, location string, writeRAM bool, action fu
 	}
 	defer release()
 
-	return withSILoaderLocked(ctx, location, writeRAM, action)
+	return withLoaderLocked(ctx, location, writeRAM, action)
 }
 
-func withSILoaderLocked(ctx context.Context, location string, writeRAM bool, action func(int, func() error) error) error {
+func withLoaderLocked(ctx context.Context, location string, writeRAM bool, action func(int, func() error) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -214,7 +215,7 @@ func withSILoaderLocked(ctx context.Context, location string, writeRAM bool, act
 
 	const sgRoot = "/sys/class/scsi_generic"
 
-	d, err := findSISG(location, sgRoot)
+	d, err := findSG(location, sgRoot)
 	if err != nil {
 		return err
 	}
@@ -240,7 +241,7 @@ func withSILoaderLocked(ctx context.Context, location string, writeRAM bool, act
 	}
 
 	check := func() error {
-		now, err := findSISG(location, sgRoot)
+		now, err := findSG(location, sgRoot)
 		if err != nil {
 			return err
 		}
@@ -259,8 +260,8 @@ func withSILoaderLocked(ctx context.Context, location string, writeRAM bool, act
 	sense := make([]byte, 64)
 	cmd := [6]byte{0x12, 0, 0, 0, 36, 0}
 
-	h := newSIInquiryHeader(data, sense, &cmd)
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), siSGIO, uintptr(unsafe.Pointer(&h)))
+	h := newInquiryHeader(data, sense, &cmd)
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), sgIO, uintptr(unsafe.Pointer(&h)))
 
 	runtime.KeepAlive(data)
 	runtime.KeepAlive(cmd)
@@ -270,7 +271,7 @@ func withSILoaderLocked(ctx context.Context, location string, writeRAM bool, act
 		return fmt.Errorf("SI SG_IO INQUIRY: %w", errno)
 	}
 
-	if err := checkSIInquiry(data, h); err != nil {
+	if err := checkInquiry(data, h); err != nil {
 		return err
 	}
 

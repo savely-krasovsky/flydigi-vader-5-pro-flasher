@@ -13,8 +13,8 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-func TestSIPostConfirmExactSourceRetry(t *testing.T) {
-	expected := make([]byte, siPhysicalFlashSize)
+func TestPostConfirmExactSourceRetry(t *testing.T) {
+	expected := make([]byte, physicalFlashSize)
 	for i := range expected {
 		expected[i] = byte(i*7 + 11)
 	}
@@ -41,7 +41,7 @@ func TestSIPostConfirmExactSourceRetry(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			identity := siRunningLoaderIdentity{norID: 0xcd7013, bufferSize: 256}
+			identity := loaderIdentity{norID: 0xcd7013, bufferSize: 256}
 			passes, pages := 0, 0
 			firstFailed := false
 			check := func() error {
@@ -118,32 +118,32 @@ func TestSIPostConfirmExactSourceRetry(t *testing.T) {
 				return nil
 			}
 
-			err := confirmSIOpenBackupStillExact(ctx, transfer, check, &identity, expected, func(e error) bool { return errors.Is(e, transient) })
+			err := confirmBackupStillExact(ctx, transfer, check, &identity, expected, func(err error) bool { return errors.Is(err, transient) })
 			if (err == nil) != tc.ok || passes != tc.passes || (!tc.ok && !strings.Contains(fmt.Sprint(err), tc.msg)) {
 				t.Fatalf("err=%v passes=%d pages=%d", err, passes, pages)
 			}
 
-			if tc.ok && pages != siPhysicalFlashSize/256 {
+			if tc.ok && pages != physicalFlashSize/256 {
 				t.Fatal("did not completely check source")
 			}
 		})
 	}
 }
 
-func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
+func TestPostConfirmFullTransactionRetry(t *testing.T) {
 	// The complete native mock uses stock references, never attached hardware.
 	before, ref := compatTestPayload(t)
 	targetPath := getFixture3518(t)
 	loaderPath := getFixtureLoader(t)
 
-	target, e := firmware.Read(targetPath)
-	if e != nil {
-		t.Fatal(e)
+	target, err := firmware.Read(targetPath)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	want, e := firmware.SIPayload(target)
-	if e != nil {
-		t.Fatal(e)
+	want, err := firmware.SIPayload(target)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	blob := readFixtureBlob(t, loaderPath)
@@ -162,10 +162,10 @@ func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
 			ram := make([]byte, len(blob))
 			armed, approved, failed := false, false, false
 			writes, passes := 0, 0
-			access := func(_ context.Context, _ string, action func(siExchange, func(bool), func() error) error) error {
+			access := func(_ context.Context, _ string, action deviceAction) error {
 				return action(func(_ context.Context, out bool, c [16]byte, b []byte) error {
-					if e := validateSIOpenCommand(out, c, b, armed); e != nil {
-						t.Fatal(e)
+					if err := validateCommand(out, c, b, armed); err != nil {
+						t.Fatal(err)
 					}
 
 					pos := binary.BigEndian.Uint32(c[2:6])
@@ -173,9 +173,9 @@ func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
 					op := binary.BigEndian.Uint16(c[:2])
 					switch op {
 					case 0xfb06:
-						copy(ram[pos-siROMAddress:], b)
+						copy(ram[pos-loaderAddress:], b)
 					case 0xfd07:
-						copy(b, ram[pos-siROMAddress:])
+						copy(b, ram[pos-loaderAddress:])
 					case 0xfb08:
 						b[0], b[1] = 0xfb, 0x08
 					case 0xfc0a:
@@ -218,7 +218,7 @@ func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
 					case 0xfb01:
 						writes++
 
-						copy(storage[pos:pos+siSectorSize], bytes.Repeat([]byte{0xff}, siSectorSize))
+						copy(storage[pos:pos+sectorSize], bytes.Repeat([]byte{0xff}, sectorSize))
 
 						b[0], b[1] = 0xfb, 0x01
 					case 0xfb04:
@@ -239,13 +239,13 @@ func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
 				}, func(v bool) { armed = v }, func() error { return nil })
 			}
 
-			err := flashSIOpenPreparedWithRetry(ctx, "mock", blob, target, want, ref, func(b []byte) error {
+			err := flashJob{loader: blob, target: target, payload: want, reference: ref, save: func(b []byte) error {
 				if !bytes.Equal(b, before) {
 					t.Fatal("backup differs")
 				}
 
 				return nil
-			}, func(*firmware.Image) error { approved = true; return nil }, access, func(e error) bool { return errors.Is(e, transient) })
+			}, confirm: func(*firmware.Image) error { approved = true; return nil }}.run(ctx, "mock", access, func(err error) bool { return errors.Is(err, transient) })
 			if (err == nil) != tc.ok {
 				t.Fatal(err)
 			}
@@ -260,6 +260,7 @@ func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
 		})
 	}
 }
+
 func getFixture3518(t *testing.T) string {
 	p := os.Getenv("VADER5_SI_3518")
 	if p == "" {
@@ -268,6 +269,7 @@ func getFixture3518(t *testing.T) string {
 
 	return p
 }
+
 func getFixtureLoader(t *testing.T) string {
 	p := os.Getenv("VADER5_OPEN_LOADER")
 	if p == "" {
@@ -276,10 +278,11 @@ func getFixtureLoader(t *testing.T) string {
 
 	return p
 }
+
 func readFixtureBlob(t *testing.T, p string) []byte {
-	b, e := os.ReadFile(p)
-	if e != nil {
-		t.Fatal(e)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	return b
