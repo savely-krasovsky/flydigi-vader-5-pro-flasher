@@ -71,6 +71,15 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
+		if os.Getenv("VADER5_TEST_SI_REVERSE") == "1" {
+			copy(source[:siFlashSize], target)
+			target = o
+
+			if !verifiedSISourceFlash(source, 0x3605) {
+				t.Fatal("simulated 3605 prefix mismatch")
+			}
+		}
 	}
 
 	for _, fail := range []int{0, 1, 2, 18, 30, 100, 1000, 2000, 3000, 3500} {

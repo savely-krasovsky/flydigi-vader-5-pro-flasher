@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -207,6 +208,12 @@ type siSPTBuffer struct {
 	sense [64]byte
 }
 
+func prefillSIWindowsDirectBuffer(out bool, cdb, data, buf []byte) {
+	if out || (!out && len(cdb) == 16 && cdb[0] == 0xfd && cdb[1] == 0x05) {
+		copy(buf, data)
+	}
+}
+
 func siWindowsTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allowVendorResidual bool) error {
 	if len(cdb) < 6 || len(cdb) > 16 || len(data) == 0 || len(data) > 512 {
 		return errors.New("invalid SI pass-through request")
@@ -224,9 +231,10 @@ func siWindowsTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allo
 
 	mem := uintptr(unsafe.Pointer(&buf[0]))
 
-	if out {
-		copy(buf, data)
-	}
+	// Preserve caller flash-read prefill in the aligned direct buffer.
+	// Existing zero-initialized flash reads are unchanged; standalone
+	// backup supplies differing canaries to detect residual/no-data.
+	prefillSIWindowsDirectBuffer(out, cdb, data, buf)
 
 	var packet siSPTBuffer
 
@@ -317,17 +325,6 @@ func withSIWindowsDiskLocked(ctx context.Context, location string, action func(w
 		return err
 	}
 
-	path, err := windows.UTF16PtrFromString(d.path)
-	if err != nil {
-		return err
-	}
-
-	h, err := windows.CreateFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
-	if err != nil {
-		return fmt.Errorf("open exact BR23 disk interface (administrator access may be required): %w", err)
-	}
-	defer windows.CloseHandle(h)
-
 	check := func() error {
 		now, err := findSIWindowsDisk(location)
 		if err != nil {
@@ -340,31 +337,78 @@ func withSIWindowsDiskLocked(ctx context.Context, location string, action func(w
 
 		return nil
 	}
-	if err := check(); err != nil {
+
+	var h windows.Handle
+
+	readyCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	err = siWaitReady(readyCtx, 4, 500*time.Millisecond, func() error {
+		path, e := windows.UTF16PtrFromString(d.path)
+		if e != nil {
+			return e
+		}
+
+		local, e := windows.CreateFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+		if e != nil {
+			return fmt.Errorf("open exact BR23 disk interface (administrator access may be required): %w", e)
+		}
+
+		keep := false
+		defer func() {
+			if !keep {
+				windows.CloseHandle(local)
+			}
+		}()
+
+		if e = check(); e != nil {
+			return fmt.Errorf("BR23 attachment check failed: %v", e)
+		}
+
+		if e = checkSIWindowsAlignment(local); e != nil {
+			return e
+		}
+
+		data := make([]byte, 36)
+		if e = siWindowsTransfer(local, false, []byte{0x12, 0, 0, 0, 36, 0}, data, false); e != nil {
+			return e
+		}
+
+		if data[0]&0x1f != 0 || strings.TrimSpace(string(data[8:16])) != "BR23" || strings.TrimSpace(string(data[16:32])) != "UBOOT1.00" {
+			return errors.New("unexpected SI SCSI INQUIRY")
+		}
+
+		if e = check(); e != nil {
+			return fmt.Errorf("BR23 attachment check failed: %v", e)
+		}
+
+		if e = readyCtx.Err(); e != nil {
+			return e
+		}
+
+		h = local
+		keep = true
+
+		return nil
+	}, siWindowsTransientStorage, check)
+	if err != nil {
 		return err
 	}
 
-	if err := checkSIWindowsAlignment(h); err != nil {
-		return err
-	}
-
-	data := make([]byte, 36)
-	if err := siWindowsTransfer(h, false, []byte{0x12, 0, 0, 0, 36, 0}, data, false); err != nil {
-		return err
-	}
-
-	if data[0]&0x1f != 0 || strings.TrimSpace(string(data[8:16])) != "BR23" || strings.TrimSpace(string(data[16:32])) != "UBOOT1.00" {
-		return errors.New("unexpected SI SCSI INQUIRY")
-	}
-
-	if err := check(); err != nil {
-		return err
-	}
+	defer windows.CloseHandle(h)
 
 	fmt.Printf("Verified BR23 UBOOT1.00 at %s (Windows).\n", location)
 
 	return action(h, check)
 }
+
+// Win32 errors 31 (ERROR_GEN_FAILURE) and 21 (ERROR_NOT_READY) only.
+// USB disconnect, denied access, malformed replies, attachment mismatches,
+// all other failures fail closed. No general retry wrapper around transfers.
+func siWindowsTransientStorage(err error) bool {
+	return errors.Is(err, windows.ERROR_GEN_FAILURE) || errors.Is(err, windows.ERROR_NOT_READY)
+}
+func siRetryablePrewriteRead(err error) bool { return siWindowsTransientStorage(err) }
 
 func withSIOpenDevice(ctx context.Context, location string, action func(siExchange, func(bool), func() error) error) error {
 	release, err := lockDevice()
@@ -435,8 +479,8 @@ func resetSIOpenLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		if !bytes.Equal(r[:2], []byte{0xfc, 0x0a}) || r[2] != 3 || le.Uint32(r[4:8]) != 0xcd7113 {
-			return errors.New("unverified running SI RAM loader")
+		if err := validateSIOpenNORIdentity(r); err != nil {
+			return fmt.Errorf("%w; unverified running SI RAM loader; no reset sent", err)
 		}
 
 		if err := check(); err != nil {

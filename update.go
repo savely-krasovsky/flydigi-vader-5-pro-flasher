@@ -10,12 +10,13 @@ import (
 
 // Keep the update sequence independent of the system HID and console APIs.
 type updater struct {
-	discover      func() (attachment, error)
-	open          func(attachment) (*session, error)
-	prepareLoader func(attachment) (loaderWaiter, error)
-	ensureIdle    func() error
-	confirm       func(*image) error
-	out           io.Writer
+	discover                   func() (attachment, error)
+	open                       func(attachment) (*session, error)
+	prepareLoader              func(attachment) (loaderWaiter, error)
+	ensureIdle                 func() error
+	confirm                    func(*image) error
+	out                        io.Writer
+	siCompatibleLightingSource bool
 }
 
 // Factory Main 7.2.2.8 was released together with RF 1.0.4.8, and the only
@@ -206,7 +207,22 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 	}
 
 	if img.target == siChip {
-		if err := checkSITransition(id, img); err != nil {
+		if a.kind != rf {
+			return errors.New("SI requires wired controller")
+		}
+
+		if u.siCompatibleLightingSource {
+			want := siVersion(img)
+			if want != 0x3518 && want != 0x3605 {
+				return errors.New("unverified SI image")
+			}
+
+			if err := validateSINormalTransition(a, id, want, want == 0x3605); err != nil {
+				return err
+			}
+
+			fmt.Fprintln(u.out, "Compatible lighting source: exact stock reference validated; physical payload compatibility NOT checked in dry-run. A fresh backup and source validation are required before any erase/program.")
+		} else if err := checkSITransition(id, img); err != nil {
 			return err
 		}
 

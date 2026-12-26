@@ -160,6 +160,16 @@ func openDevice(a attachment) (*session, error) {
 }
 
 func runConnected(ctx context.Context, o options, img *image) error {
+	if o.compatibleLightingSource {
+		if !o.dry || img == nil || img.target != siChip {
+			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
+		}
+
+		if _, err := siCompatibleSourceReference(o.source, 0x3605, true); err != nil {
+			return err
+		}
+	}
+
 	release, err := lockDevice()
 	if err != nil {
 		return err
@@ -167,12 +177,13 @@ func runConnected(ctx context.Context, o options, img *image) error {
 	defer release()
 
 	u := updater{
-		discover:      discover,
-		open:          openDevice,
-		prepareLoader: prepareLoader,
-		ensureIdle:    ensureIdle,
-		confirm:       confirm,
-		out:           os.Stdout,
+		discover:                   discover,
+		open:                       openDevice,
+		prepareLoader:              prepareLoader,
+		ensureIdle:                 ensureIdle,
+		confirm:                    confirm,
+		out:                        os.Stdout,
+		siCompatibleLightingSource: o.compatibleLightingSource,
 	}
 
 	if o.cmd == "dump" {

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"github.com/urfave/cli/v3"
 )
@@ -20,13 +22,16 @@ Targets:
   si      auxiliary JieLi processor (experimental Linux / Windows)`
 
 type options struct {
-	cmd            string
-	target         target
-	path           string
-	loader, output string
-	source         string
-	dry            bool
+	cmd                      string
+	target                   target
+	path                     string
+	loader, output           string
+	source                   string
+	dry                      bool
+	backupCurrent            bool
+	compatibleLightingSource bool
 
+	backupSHA string
 	// Flash range of a dump.
 	start, size uint32
 }
@@ -84,6 +89,19 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 				},
 			},
 			{
+				Name:      "backup-si",
+				Usage:     "enter verified wired F5 mode, save two matching SI flash reads, and verify unchanged normal return; no flash erase/program",
+				ArgsUsage: "LOADER OUTPUT",
+				Flags:     []cli.Flag{&cli.BoolFlag{Name: "current-main", Usage: "allow the separately verified custom Main 7.2.2.8 GPA6 service entry; stock hardware not yet validated"}},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 2 || c.Args().Get(0) == "" || c.Args().Get(1) == "" {
+						return errors.New("backup-si requires a local pinned loader and new private output")
+					}
+
+					return execute(ctx, options{cmd: "backup-si", loader: c.Args().Get(0), output: c.Args().Get(1), backupCurrent: c.Bool("current-main")})
+				},
+			},
+			{
 				Name:      "dump-si-open",
 				Usage:     "read SI twice using the pinned local public BR23 RAM loader (Linux/Windows; no flash write)",
 				ArgsUsage: "USB_SYSFS_PORT LOADER OUTPUT",
@@ -97,6 +115,13 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 					return execute(ctx, options{cmd: "dump-si-open", path: a[0], loader: a[1], output: a[2]})
 				},
 			},
+			{Name: "verify-si-written", Usage: "read-only verification of an already running BR23 loader after an interrupted stock SI postflight; no RAM reload, jump, erase/program or reset", ArgsUsage: "USB_PORT TARGET_UFW PRIOR_BACKUP", Flags: []cli.Flag{&cli.StringFlag{Name: "backup-sha256", Required: true, Usage: "exact SHA-256 printed for the prior verified full backup"}}, Action: func(ctx context.Context, c *cli.Command) error {
+				if c.NArg() != 3 || c.Args().Get(0) == "" || c.Args().Get(1) == "" || c.Args().Get(2) == "" {
+					return errors.New("verify-si-written requires original USB port, exact target UFW, and prior full backup")
+				}
+
+				return execute(ctx, options{cmd: "verify-si-written", path: c.Args().Get(0), source: c.Args().Get(1), output: c.Args().Get(2), backupSHA: c.String("backup-sha256")})
+			}},
 			{
 				Name:      "reset-si-open-loader",
 				Usage:     "restart an already running verified public BR23 RAM loader (no flash access)",
@@ -135,18 +160,19 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "dry-run", Usage: "read device information without entering update mode"},
 					&cli.StringFlag{Name: "loader", Usage: "local pinned BR23 RAM loader (SI only)"},
-					&cli.StringFlag{Name: "source", Usage: "exact original SI 3.5.1.8 UFW (SI only)"},
+					&cli.StringFlag{Name: "source", Usage: "optional exact original SI UFW for additional check (SI only)"},
+					&cli.BoolFlag{Name: "compatible-lighting-source", Usage: "explicitly allow validated stock SI 3.6.0.5 lighting-only palette changes; requires stock --source and stock 3.5.1.8 or 3.6.0.5 target (SI only)"},
 					&cli.StringFlag{Name: "backup", Usage: "new private SI full-flash backup path (SI only)"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					o := options{cmd: "flash", dry: c.Bool("dry-run")}
+					o := options{cmd: "flash", dry: c.Bool("dry-run"), compatibleLightingSource: c.Bool("compatible-lighting-source")}
 
 					o.loader, o.source, o.output = c.String("loader"), c.String("source"), c.String("backup")
 					if err := o.setImage(c.Args().Slice(), false); err != nil {
 						return err
 					}
 
-					if o.target != siChip && (o.loader != "" || o.source != "" || o.output != "") {
+					if o.target != siChip && (o.loader != "" || o.source != "" || o.output != "" || o.compatibleLightingSource) {
 						return errors.New("SI flags are only valid for target si")
 					}
 
@@ -206,6 +232,20 @@ func (o *options) setImage(args []string, detect bool) error {
 }
 
 func execute(ctx context.Context, o options) error {
+	if o.cmd == "backup-si" {
+		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+
+		return backupSI(ctx, o.loader, o.output, o.backupCurrent)
+	}
+
+	if o.cmd == "verify-si-written" {
+		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+
+		return verifySIWritten(ctx, o.path, o.source, o.output, o.backupSHA)
+	}
+
 	if o.cmd == "reset-si-open-loader" {
 		return resetSIOpenLoader(ctx, o.path)
 	}
@@ -259,7 +299,7 @@ func execute(ctx context.Context, o options) error {
 	}
 
 	if img.target == siChip && !o.dry {
-		return updateSIOpen(ctx, o.loader, o.source, o.path, o.output)
+		return updateSIOpen(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource)
 	}
 
 	return runConnected(ctx, o, img)
