@@ -8,6 +8,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
@@ -18,7 +19,7 @@ type runOptions struct {
 	confirm func(*firmware.Image) error
 
 	// A dry run may accept a lighting-only variant of the stock SI firmware at
-	// source, see siCompatibleSourceReference.
+	// source, see CompatibleSourceReference.
 	siCompatibleLightingSource bool
 	source                     string
 }
@@ -41,7 +42,7 @@ func runUpdate(ctx context.Context, img *firmware.Image, o runOptions) error {
 			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
 		}
 
-		if _, err := siCompatibleSourceReference(o.source, 0x3605, true); err != nil {
+		if _, err := si.CompatibleSourceReference(o.source, 0x3605, true); err != nil {
 			return err
 		}
 	}

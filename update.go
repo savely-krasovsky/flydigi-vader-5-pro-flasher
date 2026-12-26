@@ -10,6 +10,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
 )
 
 // Keep the update sequence independent of the system HID and console APIs.
@@ -221,12 +222,12 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 				return errors.New("unverified SI image")
 			}
 
-			if err := validateSINormalTransition(a, id, want, want == 0x3605); err != nil {
+			if err := si.ValidateTransition(a, id, want, want == 0x3605); err != nil {
 				return err
 			}
 
 			fmt.Fprintln(u.out, "Compatible lighting source: exact stock reference validated; physical payload compatibility NOT checked in dry-run. A fresh backup and source validation are required before any erase/program.")
-		} else if err := checkSITransition(id, img); err != nil {
+		} else if err := si.CheckTransition(id, img); err != nil {
 			return err
 		}
 

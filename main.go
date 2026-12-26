@@ -15,6 +15,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
 )
 
 const description = `Only the selected chip is updated.
@@ -240,30 +241,30 @@ func execute(ctx context.Context, o options) error {
 		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 
-		return backupSI(ctx, o.loader, o.output, o.backupCurrent)
+		return si.Backup(ctx, o.loader, o.output, o.backupCurrent)
 	}
 
 	if o.cmd == "verify-si-written" {
 		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 
-		return verifySIWritten(ctx, o.path, o.source, o.output, o.backupSHA)
+		return si.VerifyWritten(ctx, o.path, o.source, o.output, o.backupSHA)
 	}
 
 	if o.cmd == "reset-si-open-loader" {
-		return resetSIOpenLoader(ctx, o.path)
+		return si.ResetLoader(ctx, o.path)
 	}
 
 	if o.cmd == "dump-si-open" {
-		return dumpSIOpen(ctx, o.path, o.loader, o.output)
+		return si.Dump(ctx, o.path, o.loader, o.output)
 	}
 
 	if o.cmd == "probe-si-ram" {
-		return probeSIRAM(ctx, o.path)
+		return si.ProbeRAM(ctx, o.path)
 	}
 
 	if o.cmd == "inspect-si-loader" {
-		return probeSILoader(ctx, o.path)
+		return si.ProbeLoader(ctx, o.path)
 	}
 
 	if o.cmd == "inspect" {
@@ -294,7 +295,7 @@ func execute(ctx context.Context, o options) error {
 	fmt.Printf("\nSHA-256: %x\n", img.Digest)
 
 	if img.Target == firmware.SI && firmware.SIVersion(img) == 0x3605 {
-		plan, err := buildSIPlan(img)
+		plan, err := si.BuildPlan(img)
 		if err != nil {
 			return err
 		}
@@ -307,7 +308,7 @@ func execute(ctx context.Context, o options) error {
 	}
 
 	if img.Target == firmware.SI && !o.dry {
-		return updateSIOpen(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource, confirm)
+		return si.Update(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource, confirm)
 	}
 
 	return runUpdate(ctx, img, runOptions{
