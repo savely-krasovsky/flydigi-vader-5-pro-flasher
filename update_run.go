@@ -7,6 +7,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
@@ -26,7 +27,7 @@ func newUpdater() updater {
 	return updater{
 		discover:      device.Discover,
 		open:          device.Open,
-		prepareLoader: prepareLoader,
+		prepareLoader: mainloader.Prepare,
 		ensureIdle:    device.EnsureIdle,
 		out:           os.Stdout,
 	}

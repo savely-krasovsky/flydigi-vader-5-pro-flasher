@@ -1,4 +1,4 @@
-package main
+package mainloader
 
 import (
 	"context"
@@ -14,17 +14,17 @@ import (
 // includes the boot code below MainBase, which no update file contains.
 const (
 	spareBase = 0x08040000
-	flashBase = 0x08000000
+	FlashBase = 0x08000000
 	flashEnd  = 0x08100000 // the settings area ends here
 
 	// The boot code and the two activation records.
-	bootSize = firmware.MainBase - flashBase
+	BootSize = firmware.MainBase - FlashBase
 )
 
-// checkRange keeps a dump inside the flash. A read anywhere else can fault.
-func checkRange(start, size uint32) error {
-	if start < flashBase || start >= flashEnd || size == 0 || size > flashEnd-start {
-		return fmt.Errorf("range must be inside %08x-%08x", uint32(flashBase), uint32(flashEnd-1))
+// CheckRange keeps a dump inside the flash. A read anywhere else can fault.
+func CheckRange(start, size uint32) error {
+	if start < FlashBase || start >= flashEnd || size == 0 || size > flashEnd-start {
+		return fmt.Errorf("range must be inside %08x-%08x", uint32(FlashBase), uint32(flashEnd-1))
 	}
 
 	return nil
@@ -32,18 +32,18 @@ func checkRange(start, size uint32) error {
 
 // readOnly passes on nothing but a new read position. Reports 2 to 4 write,
 // activate and erase. Report 5 resets, which readMain sends itself.
-type readOnly struct{ loader }
+type readOnly struct{ Loader }
 
 func (r readOnly) SendFeatureReport(p []byte) error {
 	if len(p) != 9 || p[0] != 1 {
 		return errors.New("a dump only sets the read position")
 	}
 
-	return r.loader.SendFeatureReport(p)
+	return r.Loader.SendFeatureReport(p)
 }
 
 // seek sets the address of the next read and checks that the loader took it.
-func seek(l loader, addr uint32) error {
+func seek(l Loader, addr uint32) error {
 	p := make([]byte, 9)
 	p[0] = 1
 	le.PutUint32(p[1:], addr-spareBase)
@@ -55,7 +55,7 @@ func seek(l loader, addr uint32) error {
 	return checkPosition(l, addr)
 }
 
-func checkPosition(l loader, addr uint32) error {
+func checkPosition(l Loader, addr uint32) error {
 	b, err := getFeature(l, 1, 9)
 	if err != nil {
 		return fmt.Errorf("read position: %w", err)
@@ -68,7 +68,7 @@ func checkPosition(l loader, addr uint32) error {
 	return nil
 }
 
-func readChunk(l loader) ([]byte, error) {
+func readChunk(l Loader) ([]byte, error) {
 	b, err := getFeature(l, 2, loaderReportSize)
 	if err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func readChunk(l loader) ([]byte, error) {
 
 // checkBase reads the vector table of the running image. Its shape shows that
 // positions map to addresses as expected before anything else is read.
-func checkBase(l loader) error {
+func checkBase(l Loader) error {
 	if err := seek(l, firmware.MainBase); err != nil {
 		return err
 	}
@@ -101,9 +101,9 @@ func checkBase(l loader) error {
 	return nil
 }
 
-// readFlash copies size bytes at start without reading outside the flash.
-func readFlash(ctx context.Context, l loader, start, size uint32, log io.Writer) ([]byte, error) {
-	if err := checkRange(start, size); err != nil {
+// ReadFlash copies size bytes at start without reading outside the flash.
+func ReadFlash(ctx context.Context, l Loader, start, size uint32, log io.Writer) ([]byte, error) {
+	if err := CheckRange(start, size); err != nil {
 		return nil, err
 	}
 

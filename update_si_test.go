@@ -7,6 +7,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -73,7 +74,7 @@ func TestSICompatibleDryRun(t *testing.T) {
 
 			var log bytes.Buffer
 
-			u := updater{discover: func() (device.Attachment, error) { return s.Attachment, nil }, open: func(device.Attachment) (*device.Session, error) { return s, nil }, out: &log, siCompatibleLightingSource: tc.opt, prepareLoader: func(device.Attachment) (loaderWaiter, error) { t.Fatal("dry-run tried loader"); return nil, nil }, confirm: func(*firmware.Image) error { t.Fatal("dry-run tried confirmation"); return nil }}
+			u := updater{discover: func() (device.Attachment, error) { return s.Attachment, nil }, open: func(device.Attachment) (*device.Session, error) { return s, nil }, out: &log, siCompatibleLightingSource: tc.opt, prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { t.Fatal("dry-run tried loader"); return nil, nil }, confirm: func(*firmware.Image) error { t.Fatal("dry-run tried confirmation"); return nil }}
 
 			e := u.run(t.Context(), &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(tc.next)}, false)
 			if (e == nil) != tc.ok || len(cfg.Writes) != 2 || len(ota.Writes) != 1 {

@@ -1,4 +1,4 @@
-package main
+package mainloader
 
 import (
 	"bytes"
@@ -165,8 +165,8 @@ var (
 	loaderUSB = fmt.Sprintf("%04x:%04x", loaderVendorID, loaderProductID)
 )
 
-// prepareLoader also finds missing usbfs permissions before the mode change.
-func prepareLoader(a device.Attachment) (loaderWaiter, error) {
+// Prepare also finds missing usbfs permissions before the mode change.
+func Prepare(a device.Attachment) (Waiter, error) {
 	n, err := openUSB(a.Location, normalUSB)
 	if err != nil {
 		return nil, err
@@ -177,7 +177,7 @@ func prepareLoader(a device.Attachment) (loaderWaiter, error) {
 
 func (w *usbWaiter) Close() error { return w.normal.Close() }
 
-func (w *usbWaiter) find() (loader, error) {
+func (w *usbWaiter) find() (Loader, error) {
 	id, _, err := usb.Numbers(w.location)
 	if err != nil || id != loaderUSB {
 		return nil, errLoaderAbsent
@@ -196,7 +196,7 @@ func (w *usbWaiter) find() (loader, error) {
 	return n, nil
 }
 
-func (w *usbWaiter) Wait(ctx context.Context) (loader, error) {
+func (w *usbWaiter) Wait(ctx context.Context) (Loader, error) {
 	l, err := pollLoader(ctx, 10*time.Second, w.find)
 	if err == nil || !errors.Is(err, errLoaderAbsent) {
 		return l, err

@@ -1,4 +1,5 @@
-package main
+// Package mainloader drives the USB loader that is part of the Main firmware.
+package mainloader
 
 import (
 	"bytes"
@@ -24,24 +25,24 @@ const (
 	loaderChunk      = 60
 
 	// The firmware leaves update mode unconditionally after 120 seconds.
-	loaderTimeout = 110 * time.Second
+	Timeout = 110 * time.Second
 
 	// The loader runs a SET report after it has acknowledged it. The record
 	// takes a page erase, and a request that arrives during it is refused.
 	recordPause = 500 * time.Millisecond
 )
 
-// loader exchanges feature reports that start with the report ID.
-type loader interface {
+// Loader exchanges feature reports that start with the report ID.
+type Loader interface {
 	SendFeatureReport([]byte) error
 	GetFeatureReport([]byte) (int, error)
 	io.Closer
 }
 
-// loaderWaiter is created while the controller is still in normal mode.
-type loaderWaiter interface {
+// Waiter is created while the controller is still in normal mode.
+type Waiter interface {
 	// Wait returns the verified loader on the original USB port.
-	Wait(context.Context) (loader, error)
+	Wait(context.Context) (Loader, error)
 	io.Closer
 }
 
@@ -55,7 +56,7 @@ func activation(img *firmware.Image) []byte {
 
 // getFeature checks the length only. Byte zero of a reply may hold the ID of
 // the previous report.
-func getFeature(l loader, id byte, size int) ([]byte, error) {
+func getFeature(l Loader, id byte, size int) ([]byte, error) {
 	b := make([]byte, size)
 	b[0] = id
 
@@ -71,9 +72,9 @@ func getFeature(l loader, id byte, size int) ([]byte, error) {
 	return b, nil
 }
 
-// stage fills the spare slot and compares it with the image. The loader does
+// Stage fills the spare slot and compares it with the image. The loader does
 // not report erase and write errors, so only the readback can detect them.
-func stage(ctx context.Context, l loader, img *firmware.Image, log io.Writer) error {
+func Stage(ctx context.Context, l Loader, img *firmware.Image, log io.Writer) error {
 	rewind := make([]byte, 9)
 	rewind[0] = 1
 
@@ -141,7 +142,7 @@ func pause(ctx context.Context, d time.Duration) {
 	}
 }
 
-func activate(ctx context.Context, l loader, img *firmware.Image) error {
+func Activate(ctx context.Context, l Loader, img *firmware.Image) error {
 	flag := activation(img)
 	if err := l.SendFeatureReport(flag); err != nil {
 		return fmt.Errorf("activate: %w", err)
@@ -168,7 +169,7 @@ func activate(ctx context.Context, l loader, img *firmware.Image) error {
 	return nil
 }
 
-// restart ends update mode at once. It writes nothing to the flash.
-func restart(l loader) error {
+// Restart ends update mode at once. It writes nothing to the flash.
+func Restart(l Loader) error {
 	return l.SendFeatureReport([]byte{5, 0xa5, 0xa5, 0xa5, 0xa5})
 }

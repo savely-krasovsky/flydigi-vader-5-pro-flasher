@@ -14,6 +14,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 )
 
 const description = `Only the selected chip is updated.
@@ -187,8 +188,8 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 				Usage:     "save a part of the Main flash to a file, by default the boot code",
 				ArgsUsage: "FILE.bin",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "start", Value: fmt.Sprintf("%#x", flashBase), Usage: "first address"},
-					&cli.StringFlag{Name: "size", Value: fmt.Sprintf("%#x", bootSize), Usage: "number of bytes"},
+					&cli.StringFlag{Name: "start", Value: fmt.Sprintf("%#x", mainloader.FlashBase), Usage: "first address"},
+					&cli.StringFlag{Name: "size", Value: fmt.Sprintf("%#x", mainloader.BootSize), Usage: "number of bytes"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 					o := options{cmd: "dump", path: c.Args().First()}
@@ -208,7 +209,7 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 						*f.to = uint32(n)
 					}
 
-					if err := checkRange(o.start, o.size); err != nil {
+					if err := mainloader.CheckRange(o.start, o.size); err != nil {
 						return err
 					}
 

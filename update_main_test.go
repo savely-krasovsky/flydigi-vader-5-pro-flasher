@@ -11,6 +11,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -21,7 +22,7 @@ type fakeWaiter struct {
 	closed bool
 }
 
-func (w *fakeWaiter) Wait(ctx context.Context) (loader, error) {
+func (w *fakeWaiter) Wait(ctx context.Context) (mainloader.Loader, error) {
 	if !w.ready() {
 		return nil, errors.New("normal device still open")
 	}
@@ -129,7 +130,7 @@ func TestUpdateMain(t *testing.T) {
 
 						return next, nil
 					},
-					prepareLoader: func(device.Attachment) (loaderWaiter, error) {
+					prepareLoader: func(device.Attachment) (mainloader.Waiter, error) {
 						if tc.name == "no access" {
 							return nil, errors.New("denied")
 						}
@@ -222,7 +223,7 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 
 				return next, nil
 			},
-			prepareLoader: func(device.Attachment) (loaderWaiter, error) { return w, nil },
+			prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return w, nil },
 			ensureIdle:    func() error { return nil },
 			confirm:       func(*firmware.Image) error { return nil },
 		}

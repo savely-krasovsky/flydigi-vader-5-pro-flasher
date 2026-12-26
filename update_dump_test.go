@@ -13,6 +13,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -61,7 +62,7 @@ func TestDump(t *testing.T) {
 					out:           &log,
 					discover:      func() (device.Attachment, error) { return s.Attachment, nil },
 					open:          func(device.Attachment) (*device.Session, error) { return s, nil },
-					prepareLoader: func(device.Attachment) (loaderWaiter, error) { return w, nil },
+					prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return w, nil },
 					ensureIdle:    func() error { return nil },
 				}
 
@@ -125,7 +126,7 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 					out:           &log,
 					discover:      func() (device.Attachment, error) { return s.Attachment, nil },
 					open:          func(device.Attachment) (*device.Session, error) { return s, nil },
-					prepareLoader: func(device.Attachment) (loaderWaiter, error) { return w, nil },
+					prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return w, nil },
 					ensureIdle:    func() error { return nil },
 				}
 
@@ -156,13 +157,13 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 }
 
 type fakeDumpWaiter struct {
-	l      loader
+	l      mainloader.Loader
 	err    error
 	ready  func() bool
 	closed bool
 }
 
-func (w *fakeDumpWaiter) Wait(context.Context) (loader, error) {
+func (w *fakeDumpWaiter) Wait(context.Context) (mainloader.Loader, error) {
 	if !w.ready() {
 		return nil, errors.New("normal device still open")
 	}

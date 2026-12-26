@@ -9,13 +9,14 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 )
 
 // Keep the update sequence independent of the system HID and console APIs.
 type updater struct {
 	discover                   func() (device.Attachment, error)
 	open                       func(device.Attachment) (*device.Session, error)
-	prepareLoader              func(device.Attachment) (loaderWaiter, error)
+	prepareLoader              func(device.Attachment) (mainloader.Waiter, error)
 	ensureIdle                 func() error
 	confirm                    func(*firmware.Image) error
 	out                        io.Writer
@@ -69,7 +70,7 @@ func (u *updater) identify(ctx context.Context, s *device.Session) (device.Ident
 }
 
 // Recheck the same open handles after the user has reviewed the plan.
-func (u *updater) commit(ctx context.Context, s *device.Session, first device.Identity, w loaderWaiter, img *firmware.Image) error {
+func (u *updater) commit(ctx context.Context, s *device.Session, first device.Identity, w mainloader.Waiter, img *firmware.Image) error {
 	if err := u.ensureIdle(); err != nil {
 		return err
 	}
@@ -247,7 +248,7 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 		return nil
 	}
 
-	var w loaderWaiter
+	var w mainloader.Waiter
 
 	if img.Target == firmware.Main {
 		w, err = u.prepareLoader(a)

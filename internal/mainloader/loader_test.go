@@ -1,4 +1,4 @@
-package main
+package mainloader
 
 import (
 	"bytes"
@@ -31,11 +31,11 @@ func TestFactoryMain(t *testing.T) {
 	}
 
 	l := new(testkit.Loader)
-	if err := stage(t.Context(), l, img, io.Discard); err != nil {
+	if err := Stage(t.Context(), l, img, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := activate(t.Context(), l, img); err != nil || !bytes.Equal(l.Slot, img.Data) {
+	if err := Activate(t.Context(), l, img); err != nil || !bytes.Equal(l.Slot, img.Data) {
 		t.Fatal("wrong image in the spare slot", err)
 	}
 }
@@ -50,11 +50,11 @@ func TestLoaderReports(t *testing.T) {
 	img := &firmware.Image{Target: firmware.Main, Data: data, CRC: 0x4efbe39e}
 	l := new(testkit.Loader)
 
-	if err := stage(t.Context(), l, img, io.Discard); err != nil {
+	if err := Stage(t.Context(), l, img, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := activate(t.Context(), l, img); err != nil {
+	if err := Activate(t.Context(), l, img); err != nil {
 		t.Fatal(err)
 	}
 
@@ -92,7 +92,7 @@ func TestActivationPause(t *testing.T) {
 			img := &firmware.Image{Target: firmware.Main, Data: []byte{1, 2, 3, 4}}
 			l := &testkit.Loader{Erase: tc.erase}
 
-			err := activate(t.Context(), l, img)
+			err := Activate(t.Context(), l, img)
 			if (err == nil) != tc.ok || len(l.Reads) != tc.reads {
 				t.Errorf("erase %v: %v after %d reads", tc.erase, err, len(l.Reads))
 			}
@@ -110,7 +110,7 @@ func TestNoActivationAfterDeadline(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if err := stage(ctx, new(testkit.Loader), img, io.Discard); !errors.Is(err, context.Canceled) {
+	if err := Stage(ctx, new(testkit.Loader), img, io.Discard); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

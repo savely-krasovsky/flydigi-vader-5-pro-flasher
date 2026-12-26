@@ -8,6 +8,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 )
 
 // dumpOptions names the output file and the flash range of a dump.
@@ -78,8 +79,8 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 	return nil
 }
 
-func (u *updater) readMain(ctx context.Context, s *device.Session, w loaderWaiter, o dumpOptions, legacy bool) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, loaderTimeout)
+func (u *updater) readMain(ctx context.Context, s *device.Session, w mainloader.Waiter, o dumpOptions, legacy bool) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, mainloader.Timeout)
 	defer cancel()
 
 	acked, err := device.RequestMode(ctx, s.Config, 0, legacy, legacy)
@@ -102,10 +103,10 @@ func (u *updater) readMain(ctx context.Context, s *device.Session, w loaderWaite
 
 	fmt.Fprintln(u.out, "Main loader found. Reading.")
 
-	data, err := readFlash(ctx, l, o.start, o.size, u.out)
+	data, err := mainloader.ReadFlash(ctx, l, o.start, o.size, u.out)
 
 	// Without a reset the controller stays in update mode for two minutes.
-	if rerr := restart(l); rerr != nil {
+	if rerr := mainloader.Restart(l); rerr != nil {
 		fmt.Fprintf(u.out, "The controller did not take the reset (%v). It restarts by itself within two minutes.\n", rerr)
 	}
 

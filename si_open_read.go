@@ -12,6 +12,8 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
+var le = binary.LittleEndian
+
 const siOpenLoaderHash = "7384429e33ee1f340fbffe46aa928a0099c163e1374a40f6f9f27468a6f16ddf"
 const siOpenLoaderSize = 11264
 const siPhysicalFlashSize = 524288

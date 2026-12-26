@@ -1,4 +1,4 @@
-package main
+package mainloader
 
 import (
 	"context"
@@ -13,18 +13,18 @@ import (
 
 type hidWaiter struct{ location string }
 
-func prepareLoader(a device.Attachment) (loaderWaiter, error) {
+func Prepare(a device.Attachment) (Waiter, error) {
 	return hidWaiter{a.Location}, nil
 }
 
 func (hidWaiter) Close() error { return nil }
 
-func (w hidWaiter) Wait(ctx context.Context) (loader, error) {
+func (w hidWaiter) Wait(ctx context.Context) (Loader, error) {
 	// The first connection includes the driver installation.
 	return pollLoader(ctx, 30*time.Second, w.find)
 }
 
-func (w hidWaiter) find() (loader, error) {
+func (w hidWaiter) find() (Loader, error) {
 	// Other products share this VID and PID, so take only the one at the port.
 	// Its location may be missing while the device is being set up.
 	for h, err := range hid.Enumerate(hid.WithVendorID(loaderVendorID), hid.WithProductID(loaderProductID), hid.WithUSBLocation(w.location)) {

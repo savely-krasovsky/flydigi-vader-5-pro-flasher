@@ -9,6 +9,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -299,7 +300,7 @@ func TestOldSIOnlyWarns(t *testing.T) {
 			out:           &log,
 			discover:      func() (device.Attachment, error) { return s.Attachment, nil },
 			open:          func(device.Attachment) (*device.Session, error) { return s, nil },
-			prepareLoader: func(device.Attachment) (loaderWaiter, error) { return new(fakeWaiter), nil },
+			prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return new(fakeWaiter), nil },
 		}
 
 		if err := u.run(t.Context(), img, false); err != nil {
