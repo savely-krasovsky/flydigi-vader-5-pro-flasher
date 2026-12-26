@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -52,12 +53,12 @@ func checkStream(t *testing.T, data []byte, want string) {
 func TestFactoryImages(t *testing.T) {
 	for _, tc := range []struct {
 		env  string
-		kind target
+		kind firmware.Target
 		crc  uint32
 		hash string
 	}{
-		{"VADER5_RF_1048", rf, 0x24040e04, "e24144d7a69b25cbea5da71d1930d0533c5e98e92ac642b08fe89f6c578144e1"},
-		{"VADER5_DONGLE_0485", dongle, 0xf595a2b1, "5f6579f54732dff5a40ee12686efffff17be5430e860d042a0a132c0a67312e8"},
+		{"VADER5_RF_1048", firmware.RF, 0x24040e04, "e24144d7a69b25cbea5da71d1930d0533c5e98e92ac642b08fe89f6c578144e1"},
+		{"VADER5_DONGLE_0485", firmware.Dongle, 0xf595a2b1, "5f6579f54732dff5a40ee12686efffff17be5430e860d042a0a132c0a67312e8"},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			path := os.Getenv(tc.env)
@@ -65,16 +66,16 @@ func TestFactoryImages(t *testing.T) {
 				t.Skip("set " + tc.env + " to the stock .bin")
 			}
 
-			img, err := readImage(path)
+			img, err := firmware.Read(path)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if img.target != tc.kind || img.crc != tc.crc {
+			if img.Target != tc.kind || img.CRC != tc.crc {
 				t.Fatal("wrong factory image")
 			}
 
-			checkStream(t, img.data, tc.hash)
+			checkStream(t, img.Data, tc.hash)
 		})
 	}
 }

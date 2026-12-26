@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -18,7 +19,7 @@ func TestSISwitchFrame(t *testing.T) {
 	}
 }
 func TestSINormalIdentity(t *testing.T) {
-	a := attachment{kind: rf, location: "usb port"}
+	a := attachment{kind: firmware.RF, location: "usb port"}
 
 	id := identity{main: 0x7154, si: 0x3518, version: 0x1048, crc: 0x1234, uid: [13]byte{0x14, 0x20, 1}}
 	if err := validateSINormalIdentity(a, id, 0x3605); err != nil {
@@ -59,7 +60,7 @@ func TestSINormalIdentity(t *testing.T) {
 }
 
 func TestReverseReturn(t *testing.T) {
-	a := attachment{kind: rf, location: "original"}
+	a := attachment{kind: firmware.RF, location: "original"}
 
 	old := identity{main: 0x7154, si: 0x3605, version: 0x1048, crc: 0x1234}
 	if err := validateSINormalIdentity(a, old, 0x3518); err != nil {
@@ -84,7 +85,7 @@ func TestReverseReturn(t *testing.T) {
 }
 
 func TestSISameVersionSourceIdentity(t *testing.T) {
-	a := attachment{kind: rf, location: "mock"}
+	a := attachment{kind: firmware.RF, location: "mock"}
 
 	id := identity{main: 0x7154, si: 0x3605, version: 0x1048}
 	if validateSINormalTransition(a, id, 0x3605, true) != nil || validateSINormalTransition(a, id, 0x3605, false) == nil {
@@ -104,8 +105,8 @@ func TestSISameVersionSourceIdentity(t *testing.T) {
 	}
 }
 
-func siFixtureImage(want uint16) *image {
-	return &image{target: siChip, digest: testkit.SIDigest(want)}
+func siFixtureImage(want uint16) *firmware.Image {
+	return &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(want)}
 }
 
 func TestSITransition(t *testing.T) {

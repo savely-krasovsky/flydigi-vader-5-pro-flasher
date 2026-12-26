@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/telesma-app/hid"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func at(location, path string, usagePage, usage uint16) hid.DeviceInfo {
@@ -31,8 +33,8 @@ func TestPair(t *testing.T) {
 
 	for _, tc := range []struct {
 		h    hid.DeviceInfo
-		kind target
-	}{{wired, rf}, {receiver, dongle}} {
+		kind firmware.Target
+	}{{wired, firmware.RF}, {receiver, firmware.Dongle}} {
 		a, err := pair("USB(1)", []hid.DeviceInfo{tc.h, cfg})
 		if err != nil || a.kind != tc.kind || a.otaPath != tc.h.Path || a.configPath != "a" || a.location != "USB(1)" {
 			t.Fatalf("pair: %+v, %v", a, err)

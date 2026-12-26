@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func parse(t *testing.T, args ...string) ([]options, error) {
@@ -54,18 +56,18 @@ func TestCommandLine(t *testing.T) {
 		{[]string{"inspect-si-loader", "/sys/devices/usb1/1-1"}, options{cmd: "inspect-si-loader", path: "/sys/devices/usb1/1-1"}},
 		{[]string{"probe-si-ram", "/sys/devices/usb1/1-1"}, options{cmd: "probe-si-ram", path: "/sys/devices/usb1/1-1"}},
 		{[]string{"verify", "a.bin"}, options{cmd: "verify", path: "a.bin"}},
-		{[]string{"verify", "dongle", "a.bin"}, options{cmd: "verify", target: dongle, path: "a.bin"}},
-		{[]string{"verify", "main", "a.bin"}, options{cmd: "verify", target: mainChip, path: "a.bin"}},
-		{[]string{"verify", "si", "a.ufw"}, options{cmd: "verify", target: siChip, path: "a.ufw"}},
-		{[]string{"flash", "si", "a.ufw", "--dry-run"}, options{cmd: "flash", target: siChip, path: "a.ufw", dry: true}},
-		{[]string{"flash", "main", "a.bin"}, options{cmd: "flash", target: mainChip, path: "a.bin"}},
-		{[]string{"flash", "--loader", "br23.bin", "--source", "old.ufw", "--backup", "dump.bin", "si", "new.ufw"}, options{cmd: "flash", target: siChip, path: "new.ufw", loader: "br23.bin", source: "old.ufw", output: "dump.bin"}},
-		{[]string{"flash", "rf", "a.bin"}, options{cmd: "flash", target: rf, path: "a.bin"}},
-		{[]string{"flash", "--dry-run", "dongle", "a.bin"}, options{cmd: "flash", target: dongle, path: "a.bin", dry: true}},
+		{[]string{"verify", "dongle", "a.bin"}, options{cmd: "verify", target: firmware.Dongle, path: "a.bin"}},
+		{[]string{"verify", "main", "a.bin"}, options{cmd: "verify", target: firmware.Main, path: "a.bin"}},
+		{[]string{"verify", "si", "a.ufw"}, options{cmd: "verify", target: firmware.SI, path: "a.ufw"}},
+		{[]string{"flash", "si", "a.ufw", "--dry-run"}, options{cmd: "flash", target: firmware.SI, path: "a.ufw", dry: true}},
+		{[]string{"flash", "main", "a.bin"}, options{cmd: "flash", target: firmware.Main, path: "a.bin"}},
+		{[]string{"flash", "--loader", "br23.bin", "--source", "old.ufw", "--backup", "dump.bin", "si", "new.ufw"}, options{cmd: "flash", target: firmware.SI, path: "new.ufw", loader: "br23.bin", source: "old.ufw", output: "dump.bin"}},
+		{[]string{"flash", "rf", "a.bin"}, options{cmd: "flash", target: firmware.RF, path: "a.bin"}},
+		{[]string{"flash", "--dry-run", "dongle", "a.bin"}, options{cmd: "flash", target: firmware.Dongle, path: "a.bin", dry: true}},
 		{[]string{"dump", "boot.bin"}, options{cmd: "dump", path: "boot.bin", start: 0x08000000, size: 0x5000}},
 		{[]string{"dump", "--start", "0x080e0000", "--size", "131072", "env.bin"}, options{cmd: "dump", path: "env.bin", start: 0x080e0000, size: 0x20000}},
 		// A trailing flag must never turn a dry run into a write.
-		{[]string{"flash", "rf", "a.bin", "--dry-run"}, options{cmd: "flash", target: rf, path: "a.bin", dry: true}},
+		{[]string{"flash", "rf", "a.bin", "--dry-run"}, options{cmd: "flash", target: firmware.RF, path: "a.bin", dry: true}},
 	} {
 		if plans, err := parse(t, tc.args...); err != nil || !slices.Equal(plans, []options{tc.want}) {
 			t.Errorf("%q: %+v, %v", tc.args, plans, err)

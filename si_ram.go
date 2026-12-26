@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 const (
@@ -33,7 +35,7 @@ func siRAMProbeCDB(out bool, data []byte) ([16]byte, error) {
 
 	if out {
 		c[0], c[1], c[8] = 0xfb, 0x06, 0
-		le.PutUint16(c[9:11], ufwCRC(data))
+		le.PutUint16(c[9:11], firmware.UFWCRC(data))
 	}
 
 	return c, nil

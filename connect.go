@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/telesma-app/hid"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func relevant(h *hid.DeviceInfo) bool {
@@ -87,9 +89,9 @@ func pair(location string, infos []hid.DeviceInfo) (attachment, error) {
 				return a, errors.New("unexpected or duplicate OTA interface")
 			}
 
-			a.kind = rf
+			a.kind = firmware.RF
 			if h.UsagePage == 0xffee {
-				a.kind = dongle
+				a.kind = firmware.Dongle
 			}
 
 			a.otaPath = h.Path

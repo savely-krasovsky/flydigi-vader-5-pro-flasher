@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSIPostConfirmExactSourceRetry(t *testing.T) {
@@ -134,12 +136,12 @@ func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
 	targetPath := getFixture3518(t)
 	loaderPath := getFixtureLoader(t)
 
-	target, e := readImage(targetPath)
+	target, e := firmware.Read(targetPath)
 	if e != nil {
 		t.Fatal(e)
 	}
 
-	want, e := siFactoryPayload(target)
+	want, e := firmware.SIPayload(target)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -243,13 +245,13 @@ func TestSIPostConfirmFullTransactionRetry(t *testing.T) {
 				}
 
 				return nil
-			}, func(*image) error { approved = true; return nil }, access, func(e error) bool { return errors.Is(e, transient) })
+			}, func(*firmware.Image) error { approved = true; return nil }, access, func(e error) bool { return errors.Is(e, transient) })
 			if (err == nil) != tc.ok {
 				t.Fatal(err)
 			}
 
 			if tc.ok {
-				if writes == 0 || !bytes.Equal(storage[:siFlashSize], want) || !bytes.Equal(storage[siFlashSize:], before[siFlashSize:]) {
+				if writes == 0 || !bytes.Equal(storage[:firmware.SIFlashSize], want) || !bytes.Equal(storage[firmware.SIFlashSize:], before[firmware.SIFlashSize:]) {
 					t.Fatal("target mismatch")
 				}
 			} else if writes != 0 || !strings.Contains(err.Error(), "no flash erase/program") {

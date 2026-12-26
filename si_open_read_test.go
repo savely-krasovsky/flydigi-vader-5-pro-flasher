@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestOpenNORIdentityWhitelist(t *testing.T) {
@@ -150,21 +152,21 @@ func TestNativeReadStockPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	img, err := readImage(imagePath)
+	img, err := firmware.Read(imagePath)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want, err := siFactoryPayload(img)
+	want, err := firmware.SIPayload(img)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(dump) != siPhysicalFlashSize || len(want) != siFlashSize {
+	if len(dump) != siPhysicalFlashSize || len(want) != firmware.SIFlashSize {
 		t.Fatal("unexpected physical dump geometry")
 	}
 
-	if !bytes.Equal(dump[:siFlashSize], want) {
+	if !bytes.Equal(dump[:firmware.SIFlashSize], want) {
 		count := 0
 
 		for i := range want {

@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // The kernel HID driver needs an interrupt endpoint, which the loader lacks.
@@ -128,7 +130,7 @@ func (n *usbNode) verifyLoader() error {
 	for _, d := range []struct {
 		requestType, kind byte
 		want              []byte
-	}{{0x80, 1, loaderDevice}, {0x80, 2, loaderConfig}, {0x81, 0x22, loaderDescriptor}} {
+	}{{0x80, 1, firmware.LoaderDevice}, {0x80, 2, firmware.LoaderConfig}, {0x81, 0x22, firmware.LoaderDescriptor}} {
 		if d.kind == 0x22 {
 			var number uint32
 			if _, err := n.ioctl(usbfsClaimInterface, unsafe.Pointer(&number)); err != nil {

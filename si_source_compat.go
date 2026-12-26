@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // The only non-factory source layout verified on actual F5 silicon is the
@@ -31,17 +33,17 @@ func siCompatibleSourceReference(path string, versionSource uint16, allowed bool
 		return nil, errors.New("compatible lighting source requires exact stock SI 3.6.0.5 reference --source and stock 3.5.1.8 or stock 3.6.0.5 target")
 	}
 
-	img, err := readImage(path)
+	img, err := firmware.Read(path)
 	if err != nil {
 		return nil, err
 	}
 
-	ref, err := siFactoryPayload(img)
+	ref, err := firmware.SIPayload(img)
 	if err != nil {
 		return nil, err
 	}
 
-	if !verifiedSISourceFlash(append(bytes.Clone(ref), make([]byte, siPhysicalFlashSize-siFlashSize)...), 0x3605) {
+	if !verifiedSISourceFlash(append(bytes.Clone(ref), make([]byte, siPhysicalFlashSize-firmware.SIFlashSize)...), 0x3605) {
 		return nil, errors.New("stock source reference payload mismatch")
 	}
 
@@ -49,7 +51,7 @@ func siCompatibleSourceReference(path string, versionSource uint16, allowed bool
 }
 
 func si3605Area(physical []byte) []byte {
-	return ufwRegion(physical[si3605AreaBase:siFlashSize-16], 0x5f0f, 0)
+	return firmware.UFWRegion(physical[si3605AreaBase:firmware.SIFlashSize-16], 0x5f0f, 0)
 }
 
 func validateSI3605Area(a []byte) error {
@@ -59,16 +61,16 @@ func validateSI3605Area(a []byte) error {
 
 	for _, off := range []int{0, 32, 64, 96, 128, 160} {
 		h := a[off : off+32]
-		if le.Uint16(h) != ufwCRC(h[2:]) {
+		if le.Uint16(h) != firmware.UFWCRC(h[2:]) {
 			return errors.New("SI app directory header CRC mismatch")
 		}
 	}
 
-	if le.Uint32(a[8:]) != si3605AreaLen || le.Uint32(a[36:]) != si3605AppOffset || le.Uint32(a[40:]) != si3605AppLen || le.Uint32(a[68:]) != 218140 || le.Uint32(a[72:]) != 880 || le.Uint32(a[100:]) != si3605VMStart || le.Uint32(a[104:]) != 8192 || le.Uint32(a[132:]) != 0 || le.Uint32(a[136:]) != siFlashSize || le.Uint32(a[164:]) != 0x7e000 || le.Uint32(a[168:]) != 4096 {
+	if le.Uint32(a[8:]) != si3605AreaLen || le.Uint32(a[36:]) != si3605AppOffset || le.Uint32(a[40:]) != si3605AppLen || le.Uint32(a[68:]) != 218140 || le.Uint32(a[72:]) != 880 || le.Uint32(a[100:]) != si3605VMStart || le.Uint32(a[104:]) != 8192 || le.Uint32(a[132:]) != 0 || le.Uint32(a[136:]) != firmware.SIFlashSize || le.Uint32(a[164:]) != 0x7e000 || le.Uint32(a[168:]) != 4096 {
 		return errors.New("SI directory / VM / protected / BTIF layout mismatch")
 	}
 
-	if ufwCRC(a[32:si3605AreaLen]) != le.Uint16(a[2:]) || ufwCRC(a[si3605AppOffset:si3605AppOffset+si3605AppLen]) != le.Uint16(a[34:]) || ufwCRC(a[218140:219020]) != le.Uint16(a[66:]) {
+	if firmware.UFWCRC(a[32:si3605AreaLen]) != le.Uint16(a[2:]) || firmware.UFWCRC(a[si3605AppOffset:si3605AppOffset+si3605AppLen]) != le.Uint16(a[34:]) || firmware.UFWCRC(a[218140:219020]) != le.Uint16(a[66:]) {
 		return errors.New("SI app, area or cfg_tool CRC mismatch")
 	}
 
@@ -95,18 +97,18 @@ func si3605AllowedPaletteByte(appOffset int) bool {
 }
 
 func validateSI3605CompatibleLighting(before, reference []byte) error {
-	if len(before) != siPhysicalFlashSize || len(reference) != siFlashSize || fmt.Sprintf("%x", sha256.Sum256(reference)) != si3605PhysicalSHA256 {
+	if len(before) != siPhysicalFlashSize || len(reference) != firmware.SIFlashSize || fmt.Sprintf("%x", sha256.Sum256(reference)) != si3605PhysicalSHA256 {
 		return errors.New("SI compatible source requires exact 512 KiB read and pinned stock reference")
 	}
 
-	if !bytes.Equal(before[:si3605AreaBase], reference[:si3605AreaBase]) || !bytes.Equal(before[siFlashSize-16:siFlashSize], reference[siFlashSize-16:]) {
+	if !bytes.Equal(before[:si3605AreaBase], reference[:si3605AreaBase]) || !bytes.Equal(before[firmware.SIFlashSize-16:firmware.SIFlashSize], reference[firmware.SIFlashSize-16:]) {
 		return errors.New("SI boot or physical factory marker differs")
 	}
 	// The stock directory declares VM at 0x7c000, BTIF at 0x7e000, and
 	// protected code prefix 0x39000. Unknown content in the gap is refused.
 	// Live VM/BTIF/key storage at the high tail is NOT parsed or regenerated;
 	// it is saved and preserved byte-for-byte just as for exact stock sources.
-	for _, b := range before[siFlashSize:si3605VMStart] {
+	for _, b := range before[firmware.SIFlashSize:si3605VMStart] {
 		if b != 0xff {
 			return errors.New("unexpected data outside declared code/VM range")
 		}

@@ -5,18 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // The loader reads 60 bytes at spareBase plus a position that the host sets
 // without any check. The addition wraps, so every address can be read. That
-// includes the boot code below mainBase, which no update file contains.
+// includes the boot code below MainBase, which no update file contains.
 const (
 	spareBase = 0x08040000
 	flashBase = 0x08000000
 	flashEnd  = 0x08100000 // the settings area ends here
 
 	// The boot code and the two activation records.
-	bootSize = mainBase - flashBase
+	bootSize = firmware.MainBase - flashBase
 )
 
 // checkRange keeps a dump inside the flash. A read anywhere else can fault.
@@ -82,7 +84,7 @@ func readChunk(l loader) ([]byte, error) {
 // checkBase reads the vector table of the running image. Its shape shows that
 // positions map to addresses as expected before anything else is read.
 func checkBase(l loader) error {
-	if err := seek(l, mainBase); err != nil {
+	if err := seek(l, firmware.MainBase); err != nil {
 		return err
 	}
 
@@ -92,8 +94,8 @@ func checkBase(l loader) error {
 	}
 
 	stack, reset := le.Uint32(b), le.Uint32(b[4:])
-	if stack>>24 != 0x20 || stack%4 != 0 || reset&1 == 0 || reset < mainBase+8 || reset >= mainBase+mainLimit {
-		return fmt.Errorf("no vector table at %08x (stack %08x, reset %08x)", uint32(mainBase), stack, reset)
+	if stack>>24 != 0x20 || stack%4 != 0 || reset&1 == 0 || reset < firmware.MainBase+8 || reset >= firmware.MainBase+firmware.MainLimit {
+		return fmt.Errorf("no vector table at %08x (stack %08x, reset %08x)", uint32(firmware.MainBase), stack, reset)
 	}
 
 	return nil

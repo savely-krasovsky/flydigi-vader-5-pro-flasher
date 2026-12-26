@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"os"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // runOptions selects what runUpdate may do with an image.
 type runOptions struct {
 	// Without write the device is only checked.
 	write   bool
-	confirm func(*image) error
+	confirm func(*firmware.Image) error
 
 	// A dry run may accept a lighting-only variant of the stock SI firmware at
 	// source, see siCompatibleSourceReference.
@@ -30,9 +32,9 @@ func newUpdater() updater {
 
 // runUpdate checks the connected device and updates it with the image. It only
 // shows the device without an image.
-func runUpdate(ctx context.Context, img *image, o runOptions) error {
+func runUpdate(ctx context.Context, img *firmware.Image, o runOptions) error {
 	if o.siCompatibleLightingSource {
-		if o.write || img == nil || img.target != siChip {
+		if o.write || img == nil || img.Target != firmware.SI {
 			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
 		}
 

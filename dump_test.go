@@ -5,6 +5,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -12,8 +13,8 @@ func TestReadFlash(t *testing.T) {
 	for _, tc := range []struct{ start, size uint32 }{
 		{flashBase, bootSize},
 		{flashBase, 1},
-		{mainBase + 7, 59},
-		{mainBase + 7, 61},
+		{firmware.MainBase + 7, 59},
+		{firmware.MainBase + 7, 61},
 		{0x080e0000, 0x20000}, // settings, up to the last byte of the flash
 		{flashEnd - 1, 1},
 		{flashEnd - 61, 61},
@@ -44,7 +45,7 @@ func TestReadFlash(t *testing.T) {
 
 	// A loader built for another layout must stop the dump at the first chunk.
 	f := testkit.NewFlash()
-	f.Mem[mainBase-flashBase+3] = 0x08
+	f.Mem[firmware.MainBase-flashBase+3] = 0x08
 
 	if _, err := readFlash(t.Context(), f, flashBase, bootSize, io.Discard); err == nil || f.Reads != 1 {
 		t.Errorf("wrong base: %d reads, %v", f.Reads, err)

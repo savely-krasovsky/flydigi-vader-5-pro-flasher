@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -61,14 +62,14 @@ func TestUpdateMain(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				img, err := parseImage(testkit.MainImage(2000))
+				img, err := firmware.Parse(testkit.MainImage(2000))
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				kind := rf
+				kind := firmware.RF
 				if tc.name == "receiver" {
-					kind = dongle
+					kind = firmware.Dongle
 				}
 
 				s, c, p := currentSession(kind)
@@ -135,7 +136,7 @@ func TestUpdateMain(t *testing.T) {
 						return w, nil
 					},
 					ensureIdle: func() error { return nil },
-					confirm: func(*image) error {
+					confirm: func(*firmware.Image) error {
 						if tc.name == "cancel" {
 							return errors.New("cancelled")
 						}
@@ -166,7 +167,7 @@ func TestUpdateMain(t *testing.T) {
 					t.Fatalf("activation %x, %d resets", l.Meta, l.Resets)
 				}
 
-				if tc.failure == "" && tc.activated && (l.Resets != 1 || !bytes.Equal(l.Slot, img.data)) {
+				if tc.failure == "" && tc.activated && (l.Resets != 1 || !bytes.Equal(l.Slot, img.Data)) {
 					t.Fatal("incomplete update")
 				}
 
@@ -185,15 +186,15 @@ func TestUpdateMain(t *testing.T) {
 
 func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		img, err := parseImage(testkit.MainImage(2000))
+		img, err := firmware.Parse(testkit.MainImage(2000))
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		s, c, p := sessionWith(rf, 0x7154, 0x1048, 1)
+		s, c, p := sessionWith(firmware.RF, 0x7154, 0x1048, 1)
 		s.location = "USB(1)"
 		a := s.attachment
-		_, c2, p2 := sessionWith(rf, 0x7154, 0x1048, 1)
+		_, c2, p2 := sessionWith(firmware.RF, 0x7154, 0x1048, 1)
 		c.Replies = append(c.Replies, c2.Replies...)
 		p.Replies = append(p.Replies, p2.Replies...)
 		// Deliberately no 0x1F reply: 7.1.5.4 switches without an ACK.
@@ -214,7 +215,7 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 					return s, nil
 				}
 
-				next, _, _ := sessionWith(rf, 0x7228, 0x1048, 0)
+				next, _, _ := sessionWith(firmware.RF, 0x7228, 0x1048, 0)
 				next.attachment = a
 				next.close = func() {}
 
@@ -222,14 +223,14 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 			},
 			prepareLoader: func(attachment) (loaderWaiter, error) { return w, nil },
 			ensureIdle:    func() error { return nil },
-			confirm:       func(*image) error { return nil },
+			confirm:       func(*firmware.Image) error { return nil },
 		}
 
 		if err := u.run(t.Context(), img, true); err != nil {
 			t.Fatalf("%v\n%s", err, &log)
 		}
 
-		if !closed || !l.Closed || l.Resets != 1 || !bytes.Equal(l.Slot, img.data) {
+		if !closed || !l.Closed || l.Resets != 1 || !bytes.Equal(l.Slot, img.Data) {
 			t.Fatal("legacy no-ACK update did not complete through the loader")
 		}
 
@@ -243,7 +244,7 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 // The loader must still appear on the original port; a received rejection
 // and a modern firmware that stays silent remain terminal.
 func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
-	img, err := parseImage(testkit.MainImage(2000))
+	img, err := firmware.Parse(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +285,7 @@ func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
 				}
 
 				if tc.ok {
-					if !closed || !l.Closed || !bytes.Equal(l.Slot, img.data) {
+					if !closed || !l.Closed || !bytes.Equal(l.Slot, img.Data) {
 						t.Fatalf("closed=%t loader=%t", closed, l.Closed)
 					}
 				} else if l.Meta != nil || len(l.Writes) != 0 {

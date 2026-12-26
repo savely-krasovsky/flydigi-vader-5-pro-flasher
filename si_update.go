@@ -7,6 +7,8 @@ import (
 	"os"
 	"runtime"
 	"time"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // SwitchUsb 0x1f/02 is the legacy F5 SI command. Legacy packets place the
@@ -29,15 +31,15 @@ func validateSINormalTransition(a attachment, id identity, target uint16, sameSt
 		source = 0x3605
 	}
 
-	if a.kind != rf || id.main != 0x7154 || id.si != source || source == 0 || id.version != 0x1048 || (sameStockRestore && target != 0x3605) {
-		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, SI %s and RF 1.0.4.8; got %s/%s/%s", version(source), version(id.main), version(id.si), version(id.version))
+	if a.kind != firmware.RF || id.main != 0x7154 || id.si != source || source == 0 || id.version != 0x1048 || (sameStockRestore && target != 0x3605) {
+		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, SI %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(source), firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version))
 	}
 
 	return nil
 }
 
 func verifySIReturn(before, after attachment, old, id identity, target uint16) error {
-	if before.location != after.location || after.kind != rf || id.uid != old.uid || id.main != old.main || id.version != old.version || id.crc != old.crc || id.si != target || siOppositeVersion(target) == 0 || old.si != siOppositeVersion(target) {
+	if before.location != after.location || after.kind != firmware.RF || id.uid != old.uid || id.main != old.main || id.version != old.version || id.crc != old.crc || id.si != target || siOppositeVersion(target) == 0 || old.si != siOppositeVersion(target) {
 		return errors.New("returned controller port, board identity, Main/RF or SI version did not match update plan")
 	}
 
@@ -52,7 +54,7 @@ func waitSINormal(ctx context.Context, before attachment, old identity, target u
 
 	for {
 		a, err := discover()
-		if err == nil && a.location == before.location && a.kind == rf {
+		if err == nil && a.location == before.location && a.kind == firmware.RF {
 			s, err := openDevice(a)
 			if err == nil {
 				id, err := probe(ctx, s)
@@ -64,7 +66,7 @@ func waitSINormal(ctx context.Context, before attachment, old identity, target u
 					}
 
 					if err = verifySIReturn(before, a, old, id, target); err == nil {
-						fmt.Printf("Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", version(id.main), version(id.si), version(id.version))
+						fmt.Printf("Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version))
 						return nil
 					}
 				}
@@ -87,7 +89,7 @@ func waitSINormal(ctx context.Context, before attachment, old identity, target u
 
 // Full native workflow holds one exclusive lock across normal identification,
 // mode switch, guarded flash, reset and post-restart identity verification.
-func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backupPath string, compatibleLightingSource bool, confirm func(*image) error) error {
+func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backupPath string, compatibleLightingSource bool, confirm func(*firmware.Image) error) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		return errors.New("native SI updates currently require Linux or experimental Windows")
 	}
@@ -109,13 +111,13 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		return err
 	}
 
-	target, err := readImage(targetPath)
+	target, err := firmware.Read(targetPath)
 	if err != nil {
 		return err
 	}
 
-	versionTarget := siVersion(target)
-	if target.target != siChip || siOppositeVersion(versionTarget) == 0 {
+	versionTarget := firmware.SIVersion(target)
+	if target.Target != firmware.SI || siOppositeVersion(versionTarget) == 0 {
 		return errors.New("only verified stock SI 3518 / 3605 supported")
 	}
 
@@ -131,7 +133,7 @@ func updateSIOpen(ctx context.Context, loaderPath, sourcePath, targetPath, backu
 		return err
 	}
 
-	targetPayload, err := siFactoryPayload(target)
+	targetPayload, err := firmware.SIPayload(target)
 	if err != nil {
 		return err
 	}
@@ -240,14 +242,14 @@ func recoverSIRefusal(ctx context.Context, a attachment, id identity, failure er
 }
 
 // Keep dry-run and the integrated native writer on the same supported transition.
-func checkSITransition(id identity, img *image) error {
-	want := siVersion(img)
+func checkSITransition(id identity, img *firmware.Image) error {
+	want := firmware.SIVersion(img)
 	if want == 0 {
 		return errors.New("unverified SI image")
 	}
 
 	if siOppositeVersion(want) == 0 || id.main != 0x7154 || id.si != siOppositeVersion(want) || id.version != 0x1048 {
-		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", version(id.main), version(id.si), version(want), version(id.version))
+		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(want), firmware.FormatVersion(id.version))
 	}
 
 	return nil

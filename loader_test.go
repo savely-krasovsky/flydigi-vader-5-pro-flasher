@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -20,12 +21,12 @@ func TestFactoryMain(t *testing.T) {
 		t.Skip("set VADER5_MAIN_7228 to the stock .bin")
 	}
 
-	img, err := readImage(path)
+	img, err := firmware.Read(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if img.target != mainChip || fmt.Sprintf("%x", img.digest) != "16f5c6e953fa14758bc337e9f61c5ecad75dd7a01918b7a72a66763d82a542db" {
+	if img.Target != firmware.Main || fmt.Sprintf("%x", img.Digest) != "16f5c6e953fa14758bc337e9f61c5ecad75dd7a01918b7a72a66763d82a542db" {
 		t.Fatal("wrong factory image")
 	}
 
@@ -34,7 +35,7 @@ func TestFactoryMain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := activate(t.Context(), l, img); err != nil || !bytes.Equal(l.Slot, img.data) {
+	if err := activate(t.Context(), l, img); err != nil || !bytes.Equal(l.Slot, img.Data) {
 		t.Fatal("wrong image in the spare slot", err)
 	}
 }
@@ -46,7 +47,7 @@ func TestLoaderReports(t *testing.T) {
 		data[i] = byte(i)
 	}
 
-	img := &image{target: mainChip, data: data, crc: 0x4efbe39e}
+	img := &firmware.Image{Target: firmware.Main, Data: data, CRC: 0x4efbe39e}
 	l := new(testkit.Loader)
 
 	if err := stage(t.Context(), l, img, io.Discard); err != nil {
@@ -88,7 +89,7 @@ func TestActivationPause(t *testing.T) {
 		{2 * time.Second, 2, false},
 	} {
 		synctest.Test(t, func(t *testing.T) {
-			img := &image{target: mainChip, data: []byte{1, 2, 3, 4}}
+			img := &firmware.Image{Target: firmware.Main, Data: []byte{1, 2, 3, 4}}
 			l := &testkit.Loader{Erase: tc.erase}
 
 			err := activate(t.Context(), l, img)
@@ -101,7 +102,7 @@ func TestActivationPause(t *testing.T) {
 
 // After the deadline the firmware may restart at any moment.
 func TestNoActivationAfterDeadline(t *testing.T) {
-	img, err := parseImage(testkit.MainImage(2000))
+	img, err := firmware.Parse(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}

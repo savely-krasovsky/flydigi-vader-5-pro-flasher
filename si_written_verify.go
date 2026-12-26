@@ -8,13 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // Only the audited stock-to-opposite-stock case for independent verification.
 // A prior backup is supplied with its exact recorded SHA-256, which must
 // match the complete private file. The untouched tail comes from that backup
 // and the expected prefix comes from the exact whitelisted factory target.
-func siExpectedWrittenStock(target *image, before []byte, backupSHA string) ([]byte, error) {
+func siExpectedWrittenStock(target *firmware.Image, before []byte, backupSHA string) ([]byte, error) {
 	expectedHash, err := hex.DecodeString(backupSHA)
 	if err != nil || len(expectedHash) != sha256.Size || len(before) != siPhysicalFlashSize {
 		return nil, errors.New("exact full prior SI backup and its recorded SHA-256 required")
@@ -25,11 +27,11 @@ func siExpectedWrittenStock(target *image, before []byte, backupSHA string) ([]b
 		return nil, errors.New("prior SI backup SHA-256 differs from recorded value")
 	}
 
-	if target == nil || target.target != siChip || !verifiedSISourceFlash(before, siOppositeVersion(siVersion(target))) {
+	if target == nil || target.Target != firmware.SI || !verifiedSISourceFlash(before, siOppositeVersion(firmware.SIVersion(target))) {
 		return nil, errors.New("prior source backup prefix is not exact opposite factory SI for this target")
 	}
 
-	prefix, err := siFactoryPayload(target)
+	prefix, err := firmware.SIPayload(target)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +79,7 @@ func verifySIWrittenWith(ctx context.Context, location string, expected []byte, 
 }
 
 func verifySIWritten(ctx context.Context, location, targetPath, backupPath, backupSHA string) error {
-	target, err := readImage(targetPath)
+	target, err := firmware.Read(targetPath)
 	if err != nil {
 		return err
 	}

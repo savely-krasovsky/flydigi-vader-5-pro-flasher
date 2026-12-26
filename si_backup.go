@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // A read-only backup uses only verified normal entry combinations. Current
@@ -19,8 +21,8 @@ func validateSIBackupIdentity(a attachment, id identity) error {
 	legacy := id.main == 0x7154 && siPhysicalHash(id.si) != ""
 
 	current := id.main == 0x7228 && id.si == 0x3605
-	if a.location == "" || a.kind != rf || id.version != 0x1048 || (!legacy && !current) {
-		return fmt.Errorf("SI backup requires wired F5 with RF 1.0.4.8, Main 7.1.5.4 with SI 3.5.1.8/3.6.0.5, or Main 7.2.2.8 with SI 3.6.0.5; got %s/%s/%s", version(id.main), version(id.si), version(id.version))
+	if a.location == "" || a.kind != firmware.RF || id.version != 0x1048 || (!legacy && !current) {
+		return fmt.Errorf("SI backup requires wired F5 with RF 1.0.4.8, Main 7.1.5.4 with SI 3.5.1.8/3.6.0.5, or Main 7.2.2.8 with SI 3.6.0.5; got %s/%s/%s", firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version))
 	}
 
 	return nil
@@ -29,7 +31,7 @@ func validateSIBackupIdentity(a attachment, id identity) error {
 // A backup does not change any component. Reported SI, board UID, Main/RF,
 // active RF CRC and port must all be identical after RUN_APP.
 func verifySIBackupReturn(before, after attachment, old, id identity) error {
-	if before.location != after.location || before.kind != rf || after.kind != rf || old != id {
+	if before.location != after.location || before.kind != firmware.RF || after.kind != firmware.RF || old != id {
 		return errors.New("returned port, board identity, firmware version or RF CRC changed after SI backup")
 	}
 
@@ -48,7 +50,7 @@ func waitSIBackupReturn(ctx context.Context, before attachment, old identity) er
 		}
 
 		a, err := discover()
-		if err == nil && a.location == before.location && a.kind == rf {
+		if err == nil && a.location == before.location && a.kind == firmware.RF {
 			s, err := openDevice(a)
 			if err == nil {
 				id, err := probe(ctx, s)
@@ -60,7 +62,7 @@ func waitSIBackupReturn(ctx context.Context, before attachment, old identity) er
 					}
 
 					if err = verifySIBackupReturn(before, a, old, id); err == nil {
-						fmt.Printf("Original controller returned at %s: Main %s, SI %s, RF %s, CRC %08x unchanged.\n", a.location, version(id.main), version(id.si), version(id.version), id.crc)
+						fmt.Printf("Original controller returned at %s: Main %s, SI %s, RF %s, CRC %08x unchanged.\n", a.location, firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), firmware.FormatVersion(id.version), id.crc)
 						return nil
 					}
 				}
@@ -192,7 +194,7 @@ type siBackupOps struct {
 // Only the two proven mode-entry frames. The original flash path continues
 // to use requestSIEntry (legacy frame); the current frame is backup-only.
 func siBackupEntryFrame(id identity) ([]byte, error) {
-	if err := validateSIBackupIdentity(attachment{kind: rf, location: "verified"}, id); err != nil {
+	if err := validateSIBackupIdentity(attachment{kind: firmware.RF, location: "verified"}, id); err != nil {
 		return nil, err
 	}
 
@@ -325,11 +327,11 @@ func runSIBackup(ctx context.Context, blob []byte, currentAllowed bool, ops siBa
 	fmt.Printf("Two complete SI reads matched in %s.\n", time.Since(readStart).Round(time.Millisecond))
 	fmt.Printf("Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
 
-	payload := fmt.Sprintf("%x", sha256.Sum256(before[:siFlashSize]))
+	payload := fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize]))
 	if verifiedSISourceFlash(before, id.si) {
-		fmt.Printf("Factory SI %s payload+marker verified: %s.\n", version(id.si), payload)
+		fmt.Printf("Factory SI %s payload+marker verified: %s.\n", firmware.FormatVersion(id.si), payload)
 	} else {
-		fmt.Printf("Unknown/non-factory SI payload for reported %s: %s. Backup only; native source restrictions unchanged.\n", version(id.si), payload)
+		fmt.Printf("Unknown/non-factory SI payload for reported %s: %s. Backup only; native source restrictions unchanged.\n", firmware.FormatVersion(id.si), payload)
 	}
 
 	if err = ctx.Err(); err != nil {

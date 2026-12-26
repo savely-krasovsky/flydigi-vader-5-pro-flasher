@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestRAMProbe(t *testing.T) {
@@ -25,7 +27,7 @@ func TestRAMProbe(t *testing.T) {
 			}
 
 			if out {
-				if cmd[0] != 0xfb || cmd[1] != 6 || le.Uint16(cmd[9:11]) != ufwCRC(buf) {
+				if cmd[0] != 0xfb || cmd[1] != 6 || le.Uint16(cmd[9:11]) != firmware.UFWCRC(buf) {
 					t.Fatal("bad write command")
 				}
 

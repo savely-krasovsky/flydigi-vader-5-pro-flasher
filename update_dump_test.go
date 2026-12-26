@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
@@ -24,9 +25,9 @@ func TestDump(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				kind := rf
+				kind := firmware.RF
 				if tc.name == "receiver" {
-					kind = dongle
+					kind = firmware.Dongle
 				}
 
 				s, c, _ := currentSession(kind)
@@ -108,7 +109,7 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				s, c, _ := sessionWith(rf, tc.main, tc.version, tc.mode)
+				s, c, _ := sessionWith(firmware.RF, tc.main, tc.version, tc.mode)
 				closed := false
 				s.close = func() { closed = true }
 

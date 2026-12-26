@@ -7,16 +7,17 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestMainTransition(t *testing.T) {
-	img, err := parseImage(testkit.MainImage(2000))
+	img, err := firmware.Parse(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	a := attachment{kind: rf}
+	a := attachment{kind: firmware.RF}
 
 	id := identity{main: 0x7154, version: 0x1026}
 	if err := checkTransition(a, id, img); err == nil || !strings.Contains(err.Error(), "update rf") {
@@ -28,15 +29,15 @@ func TestMainTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	img.legacy = true
+	img.Legacy = true
 
 	id.version = 0x1026
 	if err := checkTransition(a, id, img); err != nil {
 		t.Fatalf("legacy Main image blocked: %v", err)
 	}
 
-	img.legacy = false
-	if err := checkTransition(attachment{kind: dongle}, id, img); err != nil {
+	img.Legacy = false
+	if err := checkTransition(attachment{kind: firmware.Dongle}, id, img); err != nil {
 		t.Fatalf("receiver checked as wired Main update: %v", err)
 	}
 }
@@ -44,31 +45,31 @@ func TestMainTransition(t *testing.T) {
 func TestUpdate(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
-		kind                  target
+		kind                  firmware.Target
 		failure               string
 		confirmations, probes int
 		transfer              bool
 	}{
-		{"dry run", rf, "", 0, 1, false},
-		{"same CRC", dongle, "", 0, 1, false},
-		{"app running", dongle, "busy", 0, 1, false},
-		{"cancel", rf, "cancelled", 1, 1, false},
-		{"unplugged", rf, "USB attachment changed", 1, 1, false},
-		{"swapped board", dongle, "before update", 1, 2, false},
-		{"wired", rf, "", 1, 2, true},
-		{"receiver", dongle, "", 1, 2, true},
-		{"wrong port", rf, "different USB port", 1, 2, true},
-		{"wrong board", dongle, "board identity", 1, 2, true},
-		{"old image", rf, "could not verify", 1, 2, true},
+		{"dry run", firmware.RF, "", 0, 1, false},
+		{"same CRC", firmware.Dongle, "", 0, 1, false},
+		{"app running", firmware.Dongle, "busy", 0, 1, false},
+		{"cancel", firmware.RF, "cancelled", 1, 1, false},
+		{"unplugged", firmware.RF, "USB attachment changed", 1, 1, false},
+		{"swapped board", firmware.Dongle, "before update", 1, 2, false},
+		{"wired", firmware.RF, "", 1, 2, true},
+		{"receiver", firmware.Dongle, "", 1, 2, true},
+		{"wrong port", firmware.RF, "different USB port", 1, 2, true},
+		{"wrong board", firmware.Dongle, "board identity", 1, 2, true},
+		{"old image", firmware.RF, "could not verify", 1, 2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				img, err := parseImage(testkit.TelinkImage(string(tc.kind), 516))
+				img, err := firmware.Parse(testkit.TelinkImage(string(tc.kind), 516))
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				stream := reports(img.data)
+				stream := reports(img.Data)
 				s, c, p := currentSession(tc.kind)
 				s.location = "USB(1)"
 				a := s.attachment
@@ -76,7 +77,7 @@ func TestUpdate(t *testing.T) {
 				_, c2, p2 := currentSession(tc.kind)
 				switch tc.name {
 				case "same CRC":
-					le.PutUint32(p.Replies[0][8:], img.crc)
+					le.PutUint32(p.Replies[0][8:], img.CRC)
 				case "swapped board":
 					c2.Replies[2] = testkit.Reply(4, 0x14, 0x20, 99)
 				}
@@ -114,7 +115,7 @@ func TestUpdate(t *testing.T) {
 						}
 
 						if tc.name != "old image" {
-							le.PutUint32(ota.Replies[0][8:], img.crc)
+							le.PutUint32(ota.Replies[0][8:], img.CRC)
 						}
 
 						return next, nil
@@ -126,7 +127,7 @@ func TestUpdate(t *testing.T) {
 
 						return nil
 					},
-					confirm: func(*image) error {
+					confirm: func(*firmware.Image) error {
 						confirmations++
 
 						if tc.name == "cancel" {
@@ -150,7 +151,7 @@ func TestUpdate(t *testing.T) {
 				if tc.transfer {
 					otaCount += len(stream)
 
-					if tc.kind == rf {
+					if tc.kind == firmware.RF {
 						cfgCount++
 					}
 				}
@@ -169,17 +170,17 @@ func TestUpdate(t *testing.T) {
 
 func TestLegacyRFEchoUpdate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		img, err := parseImage(testkit.TelinkImage(string(rf), 516))
+		img, err := firmware.Parse(testkit.TelinkImage(string(firmware.RF), 516))
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		stream := reports(img.data)
-		s, c, p := sessionWith(rf, 0x7154, 0x1026, 1)
+		stream := reports(img.Data)
+		s, c, p := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
 		s.location = "USB(1)"
 		a := s.attachment
 
-		_, c2, p2 := sessionWith(rf, 0x7154, 0x1026, 1)
+		_, c2, p2 := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
 		c.Replies = append(c.Replies, c2.Replies...)
 		c.Replies = append(c.Replies, testkit.LegacyModeEcho(1))
 		p.Replies = append(p.Replies, p2.Replies...)
@@ -197,16 +198,16 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 					return s, nil
 				}
 
-				next, _, ota := sessionWith(rf, 0x7154, 0x1026, 1)
+				next, _, ota := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
 				next.attachment = a
 				next.close = func() {}
 
-				le.PutUint32(ota.Replies[0][8:], img.crc)
+				le.PutUint32(ota.Replies[0][8:], img.CRC)
 
 				return next, nil
 			},
 			ensureIdle: func() error { return nil },
-			confirm:    func(*image) error { return nil },
+			confirm:    func(*firmware.Image) error { return nil },
 		}
 
 		if err := u.run(t.Context(), img, true); err != nil {
@@ -232,7 +233,7 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 				main, mode = 0x7154, 1
 			}
 
-			before, _, _ := sessionWith(rf, main, 0x1048, mode)
+			before, _, _ := sessionWith(firmware.RF, main, 0x1048, mode)
 
 			id, err := probe(t.Context(), before)
 			if err != nil {
@@ -253,14 +254,14 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 						}
 					}
 
-					next, _, _ := sessionWith(rf, main, 0x1048, mode)
+					next, _, _ := sessionWith(firmware.RF, main, 0x1048, mode)
 					next.close = func() {}
 
 					return next, nil
 				},
 			}
 
-			_, err = u.checkReturn(t.Context(), a, id, &image{target: mainChip, legacy: legacy})
+			_, err = u.checkReturn(t.Context(), a, id, &firmware.Image{Target: firmware.Main, Legacy: legacy})
 			if err != nil || opens != 2 {
 				t.Fatalf("legacy target %t after %d probes: %v", legacy, opens, err)
 			}
@@ -270,7 +271,7 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 
 // An old or unknown SI must neither block a query nor a Main update.
 func TestOldSIOnlyWarns(t *testing.T) {
-	img, err := parseImage(testkit.MainImage(2000))
+	img, err := firmware.Parse(testkit.MainImage(2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +285,7 @@ func TestOldSIOnlyWarns(t *testing.T) {
 		{[2]byte{0x36, 0x05}, false},
 		{[2]byte{0xff, 0xff}, false},
 	} {
-		s, cfg, _ := sessionWith(rf, 0x7228, 0x1048, 0)
+		s, cfg, _ := sessionWith(firmware.RF, 0x7228, 0x1048, 0)
 		s.close = func() {}
 		h := cfg.Replies[1]
 		h = h[len(h)-32:]

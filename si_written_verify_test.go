@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSIWrittenExpectedStock(t *testing.T) {
 	before, _ := compatTestPayload(t)
 
-	target, e := readImage(getFixture3518(t))
+	target, e := firmware.Read(getFixture3518(t))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -26,12 +28,12 @@ func TestSIWrittenExpectedStock(t *testing.T) {
 		t.Fatal(e)
 	}
 
-	prefix, e := siFactoryPayload(target)
+	prefix, e := firmware.SIPayload(target)
 	if e != nil {
 		t.Fatal(e)
 	}
 
-	if !bytes.Equal(want[:siFlashSize], prefix) || !bytes.Equal(want[siFlashSize:], before[siFlashSize:]) {
+	if !bytes.Equal(want[:firmware.SIFlashSize], prefix) || !bytes.Equal(want[firmware.SIFlashSize:], before[firmware.SIFlashSize:]) {
 		t.Fatal("wrong expected bytes")
 	}
 

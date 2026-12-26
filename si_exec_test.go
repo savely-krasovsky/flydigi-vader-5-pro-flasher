@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSIPlanModel(t *testing.T) {
 	// Synthetic, nonbootable 57-sector flash payload.
-	image := bytes.Repeat([]byte{0x5a}, siFlashSize)
+	image := bytes.Repeat([]byte{0x5a}, firmware.SIFlashSize)
 
 	plan, err := buildSIPlanBytes(image)
 	if err != nil {
@@ -21,7 +23,7 @@ func TestSIPlanModel(t *testing.T) {
 	}
 
 	storage := bytes.Repeat([]byte{0x33}, 0x80000)
-	reserved := bytes.Clone(storage[siFlashSize:])
+	reserved := bytes.Clone(storage[firmware.SIFlashSize:])
 	run := func(_ context.Context, step siStep) (uint16, error) {
 		switch step.op {
 		case 0xfb01:
@@ -37,7 +39,7 @@ func TestSIPlanModel(t *testing.T) {
 				storage[at] &= v
 			}
 		case 0xfc13:
-			return ufwCRC(storage[step.addr : step.addr+uint32(step.length)]), nil
+			return firmware.UFWCRC(storage[step.addr : step.addr+uint32(step.length)]), nil
 		}
 
 		return 0, nil
@@ -47,7 +49,7 @@ func TestSIPlanModel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !bytes.Equal(storage[:siFlashSize], image) || !bytes.Equal(storage[siFlashSize:], reserved) {
+	if !bytes.Equal(storage[:firmware.SIFlashSize], image) || !bytes.Equal(storage[firmware.SIFlashSize:], reserved) {
 		t.Fatal("wrong flash image or modified reserved region")
 	}
 

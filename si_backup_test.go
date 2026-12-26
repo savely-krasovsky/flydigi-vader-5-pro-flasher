@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSIBackupEntryFrame(t *testing.T) {
@@ -36,7 +38,7 @@ func TestSIBackupEntryFrame(t *testing.T) {
 		}
 	}
 
-	a := attachment{kind: rf, location: "port"}
+	a := attachment{kind: firmware.RF, location: "port"}
 
 	id := identity{main: 0x7228, si: 0x3605, version: 0x1048, crc: 123, uid: [13]byte{1, 2, 3}}
 	if err := verifySIBackupReturn(a, a, id, id); err != nil {
@@ -58,7 +60,7 @@ func TestSIBackupEntryFrame(t *testing.T) {
 
 	b = a
 
-	b.kind = dongle
+	b.kind = firmware.Dongle
 	if validateSIBackupIdentity(b, id) == nil {
 		t.Fatal("receiver accepted")
 	}
@@ -211,7 +213,7 @@ func TestSIBackupTransaction(t *testing.T) {
 
 				return nil
 			}
-			a := attachment{kind: rf, location: "verified"}
+			a := attachment{kind: firmware.RF, location: "verified"}
 			id := identity{main: 0x7228, si: 0x3605, version: 0x1048}
 			data := bytes.Repeat([]byte{0x43}, siPhysicalFlashSize)
 			ops := siBackupOps{idle: func() error { return step("idle") }, lock: func() (func(), error) { return func() { _ = step("unlock") }, step("lock") }, discover: func() (attachment, error) { return a, step("discover") }, open: func(attachment) (*session, error) { return &session{close: func() {}}, step("open") }, probe: func(context.Context, *session) (identity, error) { return id, step("probe") }, enter: func(_ context.Context, _ *session, i identity) error {

@@ -11,6 +11,8 @@ import (
 	"syscall"
 
 	"github.com/urfave/cli/v3"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 const description = `Only the selected chip is updated.
@@ -23,7 +25,7 @@ Targets:
 
 type options struct {
 	cmd                      string
-	target                   target
+	target                   firmware.Target
 	path                     string
 	loader, output           string
 	source                   string
@@ -172,7 +174,7 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 						return err
 					}
 
-					if o.target != siChip && (o.loader != "" || o.source != "" || o.output != "" || o.compatibleLightingSource) {
+					if o.target != firmware.SI && (o.loader != "" || o.source != "" || o.output != "" || o.compatibleLightingSource) {
 						return errors.New("SI flags are only valid for target si")
 					}
 
@@ -223,8 +225,8 @@ func (o *options) setImage(args []string, detect bool) error {
 		return fmt.Errorf("%s needs a target (main, rf, dongle or si) and one image file", o.cmd)
 	}
 
-	o.target, o.path = target(args[0]), args[1]
-	if o.target == mainChip || o.target == rf || o.target == dongle || o.target == siChip || detect && o.target == "" {
+	o.target, o.path = firmware.Target(args[0]), args[1]
+	if o.target == firmware.Main || o.target == firmware.RF || o.target == firmware.Dongle || o.target == firmware.SI || detect && o.target == "" {
 		return nil
 	}
 
@@ -270,26 +272,26 @@ func execute(ctx context.Context, o options) error {
 		return runDump(ctx, dumpOptions{path: o.path, start: o.start, size: o.size})
 	}
 
-	img, err := readImage(o.path)
+	img, err := firmware.Read(o.path)
 	if err != nil {
 		return err
 	}
 
-	if o.target != "" && img.target != o.target {
-		return fmt.Errorf("image is for %s, requested %s", img.target, o.target)
+	if o.target != "" && img.Target != o.target {
+		return fmt.Errorf("image is for %s, requested %s", img.Target, o.target)
 	}
 
-	fmt.Printf("Image: %s, %d bytes, CRC %08x", img.target, len(img.data), img.crc)
+	fmt.Printf("Image: %s, %d bytes, CRC %08x", img.Target, len(img.Data), img.CRC)
 
-	if img.target == siChip {
-		fmt.Printf(", factory SI %s (flash payload CRC)", version(siVersion(img)))
-	} else if img.target != mainChip {
-		fmt.Printf(", %d HID reports", len(reports(img.data)))
+	if img.Target == firmware.SI {
+		fmt.Printf(", factory SI %s (flash payload CRC)", firmware.FormatVersion(firmware.SIVersion(img)))
+	} else if img.Target != firmware.Main {
+		fmt.Printf(", %d HID reports", len(reports(img.Data)))
 	}
 
-	fmt.Printf("\nSHA-256: %x\n", img.digest)
+	fmt.Printf("\nSHA-256: %x\n", img.Digest)
 
-	if img.target == siChip && siVersion(img) == 0x3605 {
+	if img.Target == firmware.SI && firmware.SIVersion(img) == 0x3605 {
 		plan, err := buildSIPlan(img)
 		if err != nil {
 			return err
@@ -302,7 +304,7 @@ func execute(ctx context.Context, o options) error {
 		return nil
 	}
 
-	if img.target == siChip && !o.dry {
+	if img.Target == firmware.SI && !o.dry {
 		return updateSIOpen(ctx, o.loader, o.source, o.path, o.output, o.compatibleLightingSource, confirm)
 	}
 

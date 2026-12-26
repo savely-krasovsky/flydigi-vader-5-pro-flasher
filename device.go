@@ -3,14 +3,19 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
+var le = binary.LittleEndian
+
 type attachment struct {
-	kind                          target
+	kind                          firmware.Target
 	location, configPath, otaPath string
 }
 
@@ -148,7 +153,7 @@ func configQuery(ctx context.Context, d port, cmd byte, payload ...byte) ([]byte
 func probe(ctx context.Context, s *session) (identity, error) {
 	var id identity
 
-	h, _, err := configQueryOptional(ctx, s.config, 1, false, s.kind == dongle)
+	h, _, err := configQueryOptional(ctx, s.config, 1, false, s.kind == firmware.Dongle)
 	if err != nil {
 		return id, err
 	}
@@ -173,7 +178,7 @@ func probe(ctx context.Context, s *session) (identity, error) {
 	i := 27
 
 	switch s.kind {
-	case rf:
+	case firmware.RF:
 		want := byte(0)
 		if legacy {
 			want = 1
@@ -182,7 +187,7 @@ func probe(ctx context.Context, s *session) (identity, error) {
 		if h[6] != want {
 			return id, fmt.Errorf("expected wired F5 mode %d, got mode %d", want, h[6])
 		}
-	case dongle:
+	case firmware.Dongle:
 		want := byte(1)
 		if legacy {
 			want = 2
@@ -288,19 +293,19 @@ func (s *session) requestMode(ctx context.Context, component byte, legacy, allow
 }
 
 // program updates a Telink chip. See updater.programMain for the Main one.
-func (s *session) program(ctx context.Context, img *image, out io.Writer, legacy bool) error {
-	if s.kind != img.target {
+func (s *session) program(ctx context.Context, img *firmware.Image, out io.Writer, legacy bool) error {
+	if s.kind != img.Target {
 		return errors.New("target mismatch")
 	}
 
-	stream := reports(img.data)
+	stream := reports(img.Data)
 
 	switch s.kind {
-	case rf:
+	case firmware.RF:
 		if err := s.requestMode(ctx, 1, legacy, false); err != nil {
 			return fmt.Errorf("RF mode: %w", err)
 		}
-	case dongle:
+	case firmware.Dongle:
 		// The receiver accepts the same OTA reports directly on FFEE.
 	default:
 		return errors.New("unsupported target")

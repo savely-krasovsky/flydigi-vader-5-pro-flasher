@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"os"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSourceDigestFromFactory(t *testing.T) {
@@ -13,12 +15,12 @@ func TestSourceDigestFromFactory(t *testing.T) {
 		t.Skip("stock payload not provided")
 	}
 
-	im, err := readImage(p)
+	im, err := firmware.Read(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	b, err := siFactoryPayload(im)
+	b, err := firmware.SIPayload(im)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +30,7 @@ func TestSourceDigestFromFactory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(d) != siPhysicalFlashSize || !bytes.Equal(b, d[:siFlashSize]) {
+	if len(d) != siPhysicalFlashSize || !bytes.Equal(b, d[:firmware.SIFlashSize]) {
 		t.Fatal("stock differs from physical source readback")
 	}
 
@@ -47,7 +49,7 @@ func TestSourceDigestFromFactory(t *testing.T) {
 
 	d[0] ^= 1
 
-	d[siFlashSize] ^= 1
+	d[firmware.SIFlashSize] ^= 1
 	if !verifiedSISourceFlash(d, 0x3518) {
 		t.Fatal("protected tail must not influence stock payload validation")
 	}
@@ -69,12 +71,12 @@ func TestReverseStockDigest(t *testing.T) {
 		t.Skip("stock payload not provided")
 	}
 
-	im, err := readImage(p)
+	im, err := firmware.Read(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	b, err := siFactoryPayload(im)
+	b, err := firmware.SIPayload(im)
 	if err != nil {
 		t.Fatal(err)
 	}

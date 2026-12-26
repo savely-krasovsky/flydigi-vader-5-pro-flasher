@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // dumpOptions names the output file and the flash range of a dump.
@@ -21,7 +23,7 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 		return err
 	}
 
-	if a.kind != mainChip.connection() {
+	if a.kind != firmware.Main.Connection() {
 		return fmt.Errorf("connected %s, a dump needs the controller on a cable", a.kind)
 	}
 
@@ -36,7 +38,7 @@ func (u *updater) dump(ctx context.Context, o dumpOptions) error {
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s\n", a.location, version(id.main))
+	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s\n", a.location, firmware.FormatVersion(id.main))
 
 	w, err := u.prepareLoader(a)
 	if err != nil {

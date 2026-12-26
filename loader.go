@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // The Main firmware contains its own USB loader. Update mode 0 connects it to
@@ -41,11 +43,11 @@ type loaderWaiter interface {
 }
 
 // activation is feature report 3: magic, CRC and length of the image.
-func activation(img *image) []byte {
+func activation(img *firmware.Image) []byte {
 	b := []byte{3, 0xa5, 0xa5, 0xa5, 0xa5}
-	b = le.AppendUint32(b, img.crc)
+	b = le.AppendUint32(b, img.CRC)
 
-	return le.AppendUint32(b, uint32(len(img.data)))
+	return le.AppendUint32(b, uint32(len(img.Data)))
 }
 
 // getFeature checks the length only. Byte zero of a reply may hold the ID of
@@ -68,7 +70,7 @@ func getFeature(l loader, id byte, size int) ([]byte, error) {
 
 // stage fills the spare slot and compares it with the image. The loader does
 // not report erase and write errors, so only the readback can detect them.
-func stage(ctx context.Context, l loader, img *image, log io.Writer) error {
+func stage(ctx context.Context, l loader, img *firmware.Image, log io.Writer) error {
 	rewind := make([]byte, 9)
 	rewind[0] = 1
 
@@ -76,24 +78,24 @@ func stage(ctx context.Context, l loader, img *image, log io.Writer) error {
 		return fmt.Errorf("set address: %w", err)
 	}
 
-	if err := l.SendFeatureReport(le.AppendUint32([]byte{4}, uint32(len(img.data)))); err != nil {
+	if err := l.SendFeatureReport(le.AppendUint32([]byte{4}, uint32(len(img.Data)))); err != nil {
 		return fmt.Errorf("erase: %w", err)
 	}
 
 	next := 10
 	progress := func(done int) {
-		for ; next <= 100 && done*100/(2*len(img.data)) >= next; next += 10 {
+		for ; next <= 100 && done*100/(2*len(img.Data)) >= next; next += 10 {
 			fmt.Fprintf(log, "Main write and readback: %d%%\n", next)
 		}
 	}
 
-	for at := 0; at < len(img.data); at += loaderChunk {
+	for at := 0; at < len(img.Data); at += loaderChunk {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("write at 0x%05x: %w", at, err)
 		}
 
 		p := make([]byte, loaderReportSize)
-		n := copy(p[3:], img.data[at:])
+		n := copy(p[3:], img.Data[at:])
 		p[0], p[1] = 2, byte(n)
 
 		if err := l.SendFeatureReport(p); err != nil {
@@ -107,7 +109,7 @@ func stage(ctx context.Context, l loader, img *image, log io.Writer) error {
 		return fmt.Errorf("set readback address: %w", err)
 	}
 
-	for at := 0; at < len(img.data); at += loaderChunk {
+	for at := 0; at < len(img.Data); at += loaderChunk {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("readback at 0x%05x: %w", at, err)
 		}
@@ -117,12 +119,12 @@ func stage(ctx context.Context, l loader, img *image, log io.Writer) error {
 			return fmt.Errorf("readback at 0x%05x: %w", at, err)
 		}
 
-		want := img.data[at:min(len(img.data), at+loaderChunk)]
+		want := img.Data[at:min(len(img.Data), at+loaderChunk)]
 		if !bytes.HasPrefix(b[3:], want) {
 			return fmt.Errorf("readback at 0x%05x does not match the image", at)
 		}
 
-		progress(len(img.data) + at + len(want))
+		progress(len(img.Data) + at + len(want))
 	}
 
 	return ctx.Err()
@@ -136,7 +138,7 @@ func pause(ctx context.Context, d time.Duration) {
 	}
 }
 
-func activate(ctx context.Context, l loader, img *image) error {
+func activate(ctx context.Context, l loader, img *firmware.Image) error {
 	flag := activation(img)
 	if err := l.SendFeatureReport(flag); err != nil {
 		return fmt.Errorf("activate: %w", err)

@@ -5,18 +5,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestSIDryRunAndGenericWriteRefused(t *testing.T) {
-	img := &image{target: siChip, digest: testkit.SIDigest(0x3605)}
+	img := &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(0x3605)}
 
 	u := updater{} // Real write must fail even before discovering a device.
 	if err := u.run(t.Context(), img, true); err == nil {
 		t.Fatal("SI write enabled")
 	}
 
-	s, cfg, ota := sessionWith(rf, 0x7154, 0x1048, 1)
+	s, cfg, ota := sessionWith(firmware.RF, 0x7154, 0x1048, 1)
 	h := cfg.Replies[1]
 	h[20], h[21] = 0x35, 0x18
 	h[32] = testkit.Checksum(h[3:32])
@@ -37,7 +38,7 @@ func TestSIDryRunAndGenericWriteRefused(t *testing.T) {
 		t.Fatalf("dry run wrote more than identity queries: %s", log.String())
 	}
 
-	u.discover = func() (attachment, error) { return attachment{kind: dongle}, nil }
+	u.discover = func() (attachment, error) { return attachment{kind: firmware.Dongle}, nil }
 	if err := u.run(t.Context(), img, false); err == nil {
 		t.Fatal("receiver accepted for SI")
 	}
@@ -63,7 +64,7 @@ func TestSICompatibleDryRun(t *testing.T) {
 				mode = 0
 			}
 
-			s, cfg, ota := sessionWith(rf, tc.main, tc.rfVersion, mode)
+			s, cfg, ota := sessionWith(firmware.RF, tc.main, tc.rfVersion, mode)
 			h := cfg.Replies[1]
 			h[20], h[21] = byte(tc.old>>8), byte(tc.old)
 			h[32] = testkit.Checksum(h[3:32])
@@ -71,9 +72,9 @@ func TestSICompatibleDryRun(t *testing.T) {
 
 			var log bytes.Buffer
 
-			u := updater{discover: func() (attachment, error) { return s.attachment, nil }, open: func(attachment) (*session, error) { return s, nil }, out: &log, siCompatibleLightingSource: tc.opt, prepareLoader: func(attachment) (loaderWaiter, error) { t.Fatal("dry-run tried loader"); return nil, nil }, confirm: func(*image) error { t.Fatal("dry-run tried confirmation"); return nil }}
+			u := updater{discover: func() (attachment, error) { return s.attachment, nil }, open: func(attachment) (*session, error) { return s, nil }, out: &log, siCompatibleLightingSource: tc.opt, prepareLoader: func(attachment) (loaderWaiter, error) { t.Fatal("dry-run tried loader"); return nil, nil }, confirm: func(*firmware.Image) error { t.Fatal("dry-run tried confirmation"); return nil }}
 
-			e := u.run(t.Context(), &image{target: siChip, digest: testkit.SIDigest(tc.next)}, false)
+			e := u.run(t.Context(), &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(tc.next)}, false)
 			if (e == nil) != tc.ok || len(cfg.Writes) != 2 || len(ota.Writes) != 1 {
 				t.Fatalf("err=%v config=%d ota=%d log=%s", e, len(cfg.Writes), len(ota.Writes), log.String())
 			}
@@ -84,7 +85,7 @@ func TestSICompatibleDryRun(t *testing.T) {
 		})
 	}
 
-	img := &image{target: siChip, digest: testkit.SIDigest(0x3605)}
+	img := &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(0x3605)}
 	if e := runUpdate(t.Context(), img, runOptions{siCompatibleLightingSource: true}); e == nil || !strings.Contains(e.Error(), "reference") {
 		t.Fatal("missing exact source reference not refused before discovery", e)
 	}

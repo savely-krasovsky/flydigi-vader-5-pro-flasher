@@ -8,14 +8,16 @@ import (
 	"strings"
 
 	"golang.org/x/term"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-func confirm(img *image) error {
+func confirm(img *firmware.Image) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("flash requires an interactive console")
 	}
 
-	challenge := fmt.Sprintf("FLASH %s %x", img.target, img.digest[:4])
+	challenge := fmt.Sprintf("FLASH %s %x", img.Target, img.Digest[:4])
 	fmt.Printf("Experimental firmware update. A failed update may leave the device unusable.\nClose games and controller apps. Keep the USB connection and power stable.\nType %q to write: ", challenge)
 
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')

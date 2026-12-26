@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func validateSIOpenCommand(out bool, c [16]byte, data []byte, writeEnabled bool) error {
@@ -36,13 +38,13 @@ func validateSIOpenCommand(out bool, c [16]byte, data []byte, writeEnabled bool)
 			return errors.New("invalid SI flash read")
 		}
 	case 0xfb01:
-		if !writeEnabled || out || length != 16 || addr%siSectorSize != 0 || uint64(addr)+siSectorSize > siFlashSize ||
+		if !writeEnabled || out || length != 16 || addr%siSectorSize != 0 || uint64(addr)+siSectorSize > firmware.SIFlashSize ||
 			c != siOpenCDB(op, addr, 0, nil) {
 			return errors.New("SI erase guard refused command")
 		}
 	case 0xfb04:
 		if !writeEnabled || !out || (length != 256 && (length != 64 || addr != 0x1000)) ||
-			addr%256 != 0 || uint64(addr)+uint64(length) > siFlashSize || c != siOpenCDB(op, addr, length, data) {
+			addr%256 != 0 || uint64(addr)+uint64(length) > firmware.SIFlashSize || c != siOpenCDB(op, addr, length, data) {
 			return errors.New("SI program guard refused command")
 		}
 	default:
@@ -77,7 +79,7 @@ func readSIOpenRange(ctx context.Context, xfer siExchange, addr uint32, size int
 // No retry, even after an uncertain ACK. The original, verified physical
 // dump and full postflight read preserve all bytes outside the stock range.
 func executeSIOpenPlan(ctx context.Context, xfer siExchange, original, target []byte) error {
-	if len(original) != siPhysicalFlashSize || len(target) != siFlashSize {
+	if len(original) != siPhysicalFlashSize || len(target) != firmware.SIFlashSize {
 		return errors.New("invalid SI physical or target image size")
 	}
 
@@ -152,7 +154,7 @@ func executeSIOpenPlan(ctx context.Context, xfer siExchange, original, target []
 				return 0, err
 			}
 
-			return ufwCRC(b), nil
+			return firmware.UFWCRC(b), nil
 		default:
 			return 0, errors.New("unapproved SI plan operation")
 		}

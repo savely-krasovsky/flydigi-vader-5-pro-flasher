@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 var errSIAlreadyFactory = errors.New("SI already exact factory stock; no writes needed")
@@ -37,11 +39,11 @@ func checkedSIPreWriteRefusal(ctx context.Context, check func() error, reason er
 
 // Inputs were verified and the exclusive backup destination was reserved
 // before entering BR23. No source/target file is reopened after entry.
-func flashSIOpenPrepared(ctx context.Context, location string, blob []byte, target *image, targetPayload, reference []byte, save func([]byte) error, confirmation func(*image) error, access siDeviceAccess) error {
+func flashSIOpenPrepared(ctx context.Context, location string, blob []byte, target *firmware.Image, targetPayload, reference []byte, save func([]byte) error, confirmation func(*firmware.Image) error, access siDeviceAccess) error {
 	return flashSIOpenPreparedWithRetry(ctx, location, blob, target, targetPayload, reference, save, confirmation, access, siRetryablePrewriteRead)
 }
-func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []byte, target *image, targetPayload, reference []byte, save func([]byte) error, confirmation func(*image) error, access siDeviceAccess, retryable func(error) bool) error {
-	versionTarget := siVersion(target)
+func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []byte, target *firmware.Image, targetPayload, reference []byte, save func([]byte) error, confirmation func(*firmware.Image) error, access siDeviceAccess, retryable func(error) bool) error {
+	versionTarget := firmware.SIVersion(target)
 	versionSource := siOppositeVersion(versionTarget)
 
 	sameStockRestore := versionTarget == 0x3605 && len(reference) > 0
@@ -89,7 +91,7 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 
 		if !verifiedSISourceFlash(before, versionSource) {
 			if len(reference) == 0 || versionSource != 0x3605 {
-				return checkedSIPreWriteRefusal(ctx, check, fmt.Errorf("physical flash does not match pinned SHA-256 of exact stock SI %s payload+marker; no writes", version(versionSource)), true)
+				return checkedSIPreWriteRefusal(ctx, check, fmt.Errorf("physical flash does not match pinned SHA-256 of exact stock SI %s payload+marker; no writes", firmware.FormatVersion(versionSource)), true)
 			}
 
 			if err := validateSI3605CompatibleLighting(before, reference); err != nil {
@@ -99,8 +101,8 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 			fmt.Println("Compatible SI 3.6.0.5 lighting-only source validated against exact factory reference; original code/layout/marker unchanged.")
 		}
 
-		fmt.Printf("Verified source SI %s (exact factory or explicitly validated lighting-only), full backup saved and read back.\n", version(versionSource))
-		fmt.Printf("Will program exactly %d bytes from verified SI %s; %d bytes beyond that range will not be written.\n", siFlashSize, version(versionTarget), siPhysicalFlashSize-siFlashSize)
+		fmt.Printf("Verified source SI %s (exact factory or explicitly validated lighting-only), full backup saved and read back.\n", firmware.FormatVersion(versionSource))
+		fmt.Printf("Will program exactly %d bytes from verified SI %s; %d bytes beyond that range will not be written.\n", firmware.SIFlashSize, firmware.FormatVersion(versionTarget), siPhysicalFlashSize-firmware.SIFlashSize)
 
 		if err := confirmation(target); err != nil {
 			return checkedSIPreWriteRefusal(ctx, check, err, true)
@@ -140,7 +142,7 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 		}
 
 		expected := bytes.Clone(before)
-		copy(expected[:siFlashSize], targetPayload)
+		copy(expected[:firmware.SIFlashSize], targetPayload)
 		// All target bytes and preserved tail are known. With write gate
 		// disabled, validate every byte against its expected-relative canary;
 		// only a transient read transaction may restart, never the program.
@@ -148,7 +150,7 @@ func flashSIOpenPreparedWithRetry(ctx context.Context, location string, blob []b
 			return fmt.Errorf("program finished but postflight verification failed; keep power connected, do not retry writes or reset: %w", err)
 		}
 
-		fmt.Printf("Native SI %s written and verified byte-for-byte; preserved all bytes outside the stock firmware range. Restart and verify reported SI version.\n", version(versionTarget))
+		fmt.Printf("Native SI %s written and verified byte-for-byte; preserved all bytes outside the stock firmware range. Restart and verify reported SI version.\n", firmware.FormatVersion(versionTarget))
 
 		return nil
 	})
@@ -190,7 +192,7 @@ func siPhysicalHash(v uint16) string {
 }
 
 func verifiedSISourceFlash(before []byte, source uint16) bool {
-	return len(before) == siPhysicalFlashSize && siPhysicalHash(source) != "" && fmt.Sprintf("%x", sha256.Sum256(before[:siFlashSize])) == siPhysicalHash(source)
+	return len(before) == siPhysicalFlashSize && siPhysicalHash(source) != "" && fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize])) == siPhysicalHash(source)
 }
 
 func validateOptionalSISource(path string, source uint16) error {
@@ -202,21 +204,21 @@ func validateOptionalSISource(path string, source uint16) error {
 		return nil
 	}
 
-	src, err := readImage(path)
+	src, err := firmware.Read(path)
 	if err != nil {
 		return err
 	}
 
-	if src.target != siChip || siVersion(src) != source {
-		return fmt.Errorf("optional source must be exact factory SI %s", version(source))
+	if src.Target != firmware.SI || firmware.SIVersion(src) != source {
+		return fmt.Errorf("optional source must be exact factory SI %s", firmware.FormatVersion(source))
 	}
 
-	payload, err := siFactoryPayload(src)
+	payload, err := firmware.SIPayload(src)
 	if err != nil {
 		return err
 	}
 
-	if len(payload) != siFlashSize || fmt.Sprintf("%x", sha256.Sum256(payload)) != siPhysicalHash(source) {
+	if len(payload) != firmware.SIFlashSize || fmt.Sprintf("%x", sha256.Sum256(payload)) != siPhysicalHash(source) {
 		return errors.New("source container reconstructed payload hash does not match pinned version")
 	}
 

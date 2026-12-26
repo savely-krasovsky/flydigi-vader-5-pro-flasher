@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestOpenWriteGuard(t *testing.T) {
@@ -19,8 +21,8 @@ func TestOpenWriteGuard(t *testing.T) {
 	}{
 		{true, false, siOpenCDB(0xfb04, 0, 256, b), b, false},
 		{true, true, siOpenCDB(0xfb04, 0, 256, b), b, true},
-		{true, true, siOpenCDB(0xfb04, siFlashSize, 256, b), b, false},
-		{false, true, siOpenCDB(0xfb01, siFlashSize, 0, nil), make([]byte, 16), false},
+		{true, true, siOpenCDB(0xfb04, firmware.SIFlashSize, 256, b), b, false},
+		{false, true, siOpenCDB(0xfb01, firmware.SIFlashSize, 0, nil), make([]byte, 16), false},
 		{false, true, siOpenCDB(0xfb02, 0, 0, nil), make([]byte, 16), false},
 		{false, true, siOpenCDB(0xfc12, 0, 0, nil), make([]byte, 16), false},
 		{false, false, siOpenCDB(0xfd05, siPhysicalFlashSize-256, 256, nil), b, true},
@@ -33,7 +35,7 @@ func TestOpenWriteGuard(t *testing.T) {
 }
 
 func TestOpenWritePlanSimulation(t *testing.T) {
-	source, target := make([]byte, siPhysicalFlashSize), make([]byte, siFlashSize)
+	source, target := make([]byte, siPhysicalFlashSize), make([]byte, firmware.SIFlashSize)
 	for i := range source {
 		source[i] = byte(i/256 + 1)
 	}
@@ -43,12 +45,12 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 	}
 
 	if oldpath, newpath, dump := os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_SI_3605"), os.Getenv("VADER5_NATIVE_SI_3518"); oldpath != "" && newpath != "" && dump != "" {
-		old, err := readImage(oldpath)
+		old, err := firmware.Read(oldpath)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		newimg, err := readImage(newpath)
+		newimg, err := firmware.Read(newpath)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,22 +60,22 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		o, err := siFactoryPayload(old)
+		o, err := firmware.SIPayload(old)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(source) != siPhysicalFlashSize || !bytes.Equal(source[:siFlashSize], o) {
+		if len(source) != siPhysicalFlashSize || !bytes.Equal(source[:firmware.SIFlashSize], o) {
 			t.Fatal("physical fixture not source image")
 		}
 
-		target, err = siFactoryPayload(newimg)
+		target, err = firmware.SIPayload(newimg)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		if os.Getenv("VADER5_TEST_SI_REVERSE") == "1" {
-			copy(source[:siFlashSize], target)
+			copy(source[:firmware.SIFlashSize], target)
 			target = o
 
 			if !verifiedSISourceFlash(source, 0x3605) {
@@ -119,12 +121,12 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 
 			return nil
 		}, source, target)
-		if !bytes.Equal(storage[siFlashSize:], source[siFlashSize:]) {
+		if !bytes.Equal(storage[firmware.SIFlashSize:], source[firmware.SIFlashSize:]) {
 			t.Fatal("protected tail changed")
 		}
 
 		if fail == 0 {
-			if err != nil || !bytes.Equal(storage[:siFlashSize], target) {
+			if err != nil || !bytes.Equal(storage[:firmware.SIFlashSize], target) {
 				t.Fatalf("native writer simulation failed at %d: %v", n, err)
 			}
 		} else if err == nil || n != fail {

@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSIRefusalRecovery(t *testing.T) {
-	a := attachment{kind: rf, location: "original-port"}
+	a := attachment{kind: firmware.RF, location: "original-port"}
 	id := identity{main: 0x7154, si: 0x3605, version: 0x1048, crc: 123, uid: [13]byte{1, 2}}
 
 	for _, tc := range []struct {
@@ -85,22 +87,22 @@ func TestSIRefusalMockTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	target, err := readImage(targetPath)
+	target, err := firmware.Read(targetPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	targetPayload, err := siFactoryPayload(target)
+	targetPayload, err := firmware.SIPayload(target)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	src, err := readImage(sourcePath)
+	src, err := firmware.Read(sourcePath)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	payload, err := siFactoryPayload(src)
+	payload, err := firmware.SIPayload(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +206,7 @@ func TestSIRefusalMockTransport(t *testing.T) {
 				}
 
 				return d.save(b)
-			}, func(*image) error {
+			}, func(*firmware.Image) error {
 				confirms++
 
 				if tc.cancelConfirm {

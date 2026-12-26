@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // runSIPlan is transport-independent. The caller provides checked transport
@@ -20,7 +22,7 @@ func runSIPlan(ctx context.Context, plan []siStep, check func() error, perform f
 			n = siSectorSize
 		}
 
-		if step.addr%siSectorSize != 0 || uint64(step.addr)+uint64(n) > siFlashSize {
+		if step.addr%siSectorSize != 0 || uint64(step.addr)+uint64(n) > firmware.SIFlashSize {
 			return errors.New("SI plan would access a protected or unaligned range")
 		}
 
@@ -34,7 +36,7 @@ func runSIPlan(ctx context.Context, plan []siStep, check func() error, perform f
 				return errors.New("invalid SI plan payload size")
 			}
 
-			if step.op == 0xfb04 && (uint32(len(step.data)) != n || ufwCRC(step.data) != step.crc) {
+			if step.op == 0xfb04 && (uint32(len(step.data)) != n || firmware.UFWCRC(step.data) != step.crc) {
 				return errors.New("invalid SI planned payload CRC")
 			}
 

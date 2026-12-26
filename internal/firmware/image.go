@@ -1,4 +1,6 @@
-package main
+// Package firmware reads and checks the images of all Vader 5 Pro chips. It
+// never accesses a device.
+package firmware
 
 import (
 	"bytes"
@@ -11,23 +13,23 @@ import (
 	"os"
 )
 
-type target string
+type Target string
 
 const (
-	rf       target = "rf"
-	dongle   target = "dongle"
-	mainChip target = "main"
+	RF       Target = "rf"
+	Dongle   Target = "dongle"
+	Main     Target = "main"
 	slotSize        = 64 * 1024
 
-	// The Main firmware runs at mainBase. The spare slot starts at 0x08040000.
-	mainBase  = 0x08005000
-	mainLimit = 0x3b000
+	// The Main firmware runs at MainBase. The spare slot starts at 0x08040000.
+	MainBase  = 0x08005000
+	MainLimit = 0x3b000
 )
 
-// connection is the USB attachment that can update the target.
-func (t target) connection() target {
-	if t == mainChip || t == siChip {
-		return rf
+// Connection is the USB attachment that can update the target.
+func (t Target) Connection() Target {
+	if t == Main || t == SI {
+		return RF
 	}
 
 	return t
@@ -35,15 +37,15 @@ func (t target) connection() target {
 
 var le = binary.LittleEndian
 
-type image struct {
-	target target
-	data   []byte
-	crc    uint32
-	digest [32]byte
-	legacy bool
+type Image struct {
+	Target Target
+	Data   []byte
+	CRC    uint32
+	Digest [32]byte
+	Legacy bool
 }
 
-func readImage(path string) (*image, error) {
+func Read(path string) (*Image, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -64,14 +66,14 @@ func readImage(path string) (*image, error) {
 		return nil, err
 	}
 
-	return parseImage(b)
+	return Parse(b)
 }
 
 // The F5 has two B80 targets with the same boot marker, VID and PID.
 // Check the actual descriptors in the compiled image, independent of its name.
-func otaDescriptor(t target) []byte {
+func otaDescriptor(t Target) []byte {
 	page := byte(0xef)
-	if t == dongle {
+	if t == Dongle {
 		page = 0xee
 	}
 
@@ -96,7 +98,7 @@ var legacyMainDigests = map[string]string{
 	"3b81a4ad188da14afd97384dae24f5bbd1e1434468a850ec5555eaf1fa3c637d": "7.1.5.4",
 }
 
-func parseImage(b []byte) (*image, error) {
+func Parse(b []byte) (*Image, error) {
 	if validUFWHeader(b) {
 		return parseSI(b)
 	}
@@ -110,13 +112,13 @@ func parseImage(b []byte) (*image, error) {
 }
 
 // parseMain checks a raw Cortex-M image. It carries no length or checksum.
-func parseMain(b []byte) (*image, error) {
-	if len(b) > mainLimit || len(b)%2 != 0 {
-		return nil, fmt.Errorf("invalid Main image size %d (even, maximum %d bytes)", len(b), mainLimit)
+func parseMain(b []byte) (*Image, error) {
+	if len(b) > MainLimit || len(b)%2 != 0 {
+		return nil, fmt.Errorf("invalid Main image size %d (even, maximum %d bytes)", len(b), MainLimit)
 	}
 
 	stack, reset := le.Uint32(b), le.Uint32(b[4:])
-	if stack%4 != 0 || reset&1 == 0 || reset < mainBase+8 || reset >= mainBase+uint32(len(b)) {
+	if stack%4 != 0 || reset&1 == 0 || reset < MainBase+8 || reset >= MainBase+uint32(len(b)) {
 		return nil, errors.New("invalid Main vector table")
 	}
 
@@ -132,16 +134,16 @@ func parseMain(b []byte) (*image, error) {
 	}
 
 	// Without its loader the installed image could not be updated again.
-	for _, d := range [][]byte{loaderDevice, loaderConfig, loaderDescriptor} {
+	for _, d := range [][]byte{LoaderDevice, LoaderConfig, LoaderDescriptor} {
 		if !bytes.Contains(b, d) {
 			return nil, errors.New("image has no Main USB loader")
 		}
 	}
 
-	return &image{mainChip, b, crcMPEG2(b), digest, legacy}, nil
+	return &Image{Main, b, crcMPEG2(b), digest, legacy}, nil
 }
 
-func parseTelink(b []byte) (*image, error) {
+func parseTelink(b []byte) (*Image, error) {
 	if len(b) < 36 || len(b) > slotSize || len(b)%16 != 4 {
 		return nil, fmt.Errorf("invalid F5 image size %d (maximum %d bytes)", len(b), slotSize)
 	}
@@ -170,24 +172,24 @@ func parseTelink(b []byte) (*image, error) {
 		return nil, errors.New("missing expected F5 USB descriptors")
 	}
 
-	wired := bytes.Count(payload, otaDescriptor(rf))
+	wired := bytes.Count(payload, otaDescriptor(RF))
 
-	receivers := bytes.Count(payload, otaDescriptor(dongle))
+	receivers := bytes.Count(payload, otaDescriptor(Dongle))
 	if wired+receivers != 1 {
 		return nil, errors.New("missing or ambiguous FFEF/FFEE OTA descriptor")
 	}
 	// The second slot starts at 0x10000. Pairing/settings sectors begin
 	// at 0x1a000 on the radio and 0x1f000 on the receiver.
-	kind, limit := rf, 0xa000
+	kind, limit := RF, 0xa000
 	if receivers == 1 {
-		kind, limit = dongle, 0xf000
+		kind, limit = Dongle, 0xf000
 	}
 
 	if len(b) > limit {
 		return nil, fmt.Errorf("%s image overlaps persistent data (limit %d bytes)", kind, limit)
 	}
 
-	return &image{kind, b, crc, sha256.Sum256(b), false}, nil
+	return &Image{kind, b, crc, sha256.Sum256(b), false}, nil
 }
 
 // crcMPEG2 is the CRC that the boot code expects: not reflected, no final XOR.
@@ -220,15 +222,15 @@ func buildLoaderDescriptor() []byte {
 
 // USB descriptors of the loader. ST's 0483:5720 alone does not identify it.
 var (
-	loaderDevice = []byte{18, 1, 0, 2, 0, 0, 0, 64, 0x83, 0x04, 0x20, 0x57, 0, 2, 1, 2, 3, 1}
-	loaderConfig = []byte{
+	LoaderDevice = []byte{18, 1, 0, 2, 0, 0, 0, 64, 0x83, 0x04, 0x20, 0x57, 0, 2, 1, 2, 3, 1}
+	LoaderConfig = []byte{
 		9, 2, 27, 0, 1, 1, 0, 0xc0, 0,
 		9, 4, 0, 0, 0, 3, 0, 0, 0,
 		9, 0x21, 0x10, 1, 0, 1, 0x22, 103, 0,
 	}
-	loaderDescriptor = buildLoaderDescriptor()
+	LoaderDescriptor = buildLoaderDescriptor()
 )
 
-func version(n uint16) string {
+func FormatVersion(n uint16) string {
 	return fmt.Sprintf("%x.%x.%x.%x", n>>12, (n>>8)&15, (n>>4)&15, n&15)
 }

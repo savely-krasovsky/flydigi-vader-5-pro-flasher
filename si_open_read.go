@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 const siOpenLoaderHash = "7384429e33ee1f340fbffe46aa928a0099c163e1374a40f6f9f27468a6f16ddf"
@@ -34,7 +36,7 @@ func siOpenCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
 
 		if op == 0xfb06 || op == 0xfb04 {
 			c[8] = 0
-			le.PutUint16(c[9:11], ufwCRC(data))
+			le.PutUint16(c[9:11], firmware.UFWCRC(data))
 		}
 	case 0xfb01, 0xfc0c:
 		binary.BigEndian.PutUint32(c[2:6], address)

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // errNotActivated marks failures before the new image was marked as valid.
 var errNotActivated = errors.New("the new Main image was not activated")
 
-func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, img *image, legacy bool) error {
+func (u *updater) programMain(ctx context.Context, s *session, w loaderWaiter, img *firmware.Image, legacy bool) error {
 	ctx, cancel := context.WithTimeout(ctx, loaderTimeout)
 	defer cancel()
 

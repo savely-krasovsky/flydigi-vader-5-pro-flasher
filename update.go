@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // Keep the update sequence independent of the system HID and console APIs.
@@ -14,7 +16,7 @@ type updater struct {
 	open                       func(attachment) (*session, error)
 	prepareLoader              func(attachment) (loaderWaiter, error)
 	ensureIdle                 func() error
-	confirm                    func(*image) error
+	confirm                    func(*firmware.Image) error
 	out                        io.Writer
 	siCompatibleLightingSource bool
 }
@@ -27,13 +29,13 @@ const (
 	testedSIVersion  = 0x3605
 )
 
-func checkTransition(a attachment, id identity, img *image) error {
-	if img == nil || img.target != mainChip || img.legacy || a.kind != rf {
+func checkTransition(a attachment, id identity, img *firmware.Image) error {
+	if img == nil || img.Target != firmware.Main || img.Legacy || a.kind != firmware.RF {
 		return nil
 	}
 
 	if id.version < minMainRFVersion {
-		return fmt.Errorf("RF %s is too old for this Main image; update rf to %s or newer first", version(id.version), version(minMainRFVersion))
+		return fmt.Errorf("RF %s is too old for this Main image; update rf to %s or newer first", firmware.FormatVersion(id.version), firmware.FormatVersion(minMainRFVersion))
 	}
 
 	return nil
@@ -66,7 +68,7 @@ func (u *updater) identify(ctx context.Context, s *session) (identity, error) {
 }
 
 // Recheck the same open handles after the user has reviewed the plan.
-func (u *updater) commit(ctx context.Context, s *session, first identity, w loaderWaiter, img *image) error {
+func (u *updater) commit(ctx context.Context, s *session, first identity, w loaderWaiter, img *firmware.Image) error {
 	if err := u.ensureIdle(); err != nil {
 		return err
 	}
@@ -88,7 +90,7 @@ func (u *updater) commit(ctx context.Context, s *session, first identity, w load
 
 	fmt.Fprintln(u.out, "Starting OTA. Do not disconnect the device.")
 
-	if img.target == mainChip {
+	if img.Target == firmware.Main {
 		err = u.programMain(ctx, s, w, img, legacyMain(id.main))
 	} else {
 		err = s.program(ctx, img, u.out, legacyMain(id.main))
@@ -105,7 +107,7 @@ func (u *updater) commit(ctx context.Context, s *session, first identity, w load
 	return nil
 }
 
-func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, img *image) (identity, error) {
+func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, img *firmware.Image) (identity, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
@@ -148,14 +150,14 @@ func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, 
 
 		// Main reports only its version, which custom builds may keep. It
 		// learns the radio version some time after the start.
-		if img.target == mainChip {
-			if (img.legacy && got.main != 0x7154) || (!img.legacy && legacyMain(got.main)) {
-				last = fmt.Errorf("unexpected Main %s after restart", version(got.main))
+		if img.Target == firmware.Main {
+			if (img.Legacy && got.main != 0x7154) || (!img.Legacy && legacyMain(got.main)) {
+				last = fmt.Errorf("unexpected Main %s after restart", firmware.FormatVersion(got.main))
 				continue
 			}
 
 			if got.version != id.version || got.crc != id.crc {
-				last = fmt.Errorf("radio reports %s with CRC %08x", version(got.version), got.crc)
+				last = fmt.Errorf("radio reports %s with CRC %08x", firmware.FormatVersion(got.version), got.crc)
 				continue
 			}
 
@@ -166,8 +168,8 @@ func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, 
 			return identity{}, errors.New("the Main version changed after restart")
 		}
 
-		if got.crc != img.crc {
-			last = fmt.Errorf("active CRC %08x, expected %08x", got.crc, img.crc)
+		if got.crc != img.CRC {
+			last = fmt.Errorf("active CRC %08x, expected %08x", got.crc, img.CRC)
 			continue
 		}
 
@@ -175,8 +177,8 @@ func (u *updater) checkReturn(ctx context.Context, old attachment, id identity, 
 	}
 }
 
-func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error {
-	if img != nil && img.target == siChip && writeEnabled {
+func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled bool) error {
+	if img != nil && img.Target == firmware.SI && writeEnabled {
 		return errors.New("SI writes require the dedicated native SI workflow")
 	}
 
@@ -185,8 +187,8 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return err
 	}
 
-	if img != nil && img.target.connection() != a.kind {
-		return fmt.Errorf("connected %s, requested %s", a.kind, img.target)
+	if img != nil && img.Target.Connection() != a.kind {
+		return fmt.Errorf("connected %s, requested %s", a.kind, img.Target)
 	}
 
 	s, err := u.open(a)
@@ -200,19 +202,19 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s, SI %s, %s %s, active CRC %08x\n", a.location, version(id.main), version(id.si), a.kind, version(id.version), id.crc)
+	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s, SI %s, %s %s, active CRC %08x\n", a.location, firmware.FormatVersion(id.main), firmware.FormatVersion(id.si), a.kind, firmware.FormatVersion(id.version), id.crc)
 
 	if img == nil {
 		return nil
 	}
 
-	if img.target == siChip {
-		if a.kind != rf {
+	if img.Target == firmware.SI {
+		if a.kind != firmware.RF {
 			return errors.New("SI requires wired controller")
 		}
 
 		if u.siCompatibleLightingSource {
-			want := siVersion(img)
+			want := firmware.SIVersion(img)
 			if want != 0x3518 && want != 0x3605 {
 				return errors.New("unverified SI image")
 			}
@@ -226,7 +228,7 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 			return err
 		}
 
-		fmt.Fprintf(u.out, "Dry run: SI %s -> %s; no update mode entered, no flash written.\n", version(id.si), version(siVersion(img)))
+		fmt.Fprintf(u.out, "Dry run: SI %s -> %s; no update mode entered, no flash written.\n", firmware.FormatVersion(id.si), firmware.FormatVersion(firmware.SIVersion(img)))
 
 		return nil
 	}
@@ -235,18 +237,18 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return err
 	}
 
-	if img.target == mainChip && !img.legacy && id.si < testedSIVersion {
-		fmt.Fprintf(u.out, "Warning: SI %s is older than %s, the version this Main was tested with. Consider updating it with Flydigi's software first.\n", version(id.si), version(testedSIVersion))
+	if img.Target == firmware.Main && !img.Legacy && id.si < testedSIVersion {
+		fmt.Fprintf(u.out, "Warning: SI %s is older than %s, the version this Main was tested with. Consider updating it with Flydigi's software first.\n", firmware.FormatVersion(id.si), firmware.FormatVersion(testedSIVersion))
 	}
 
-	if img.target != mainChip && img.crc == id.crc {
+	if img.Target != firmware.Main && img.CRC == id.crc {
 		fmt.Fprintln(u.out, "Active image CRC already matches. No update requested.")
 		return nil
 	}
 
 	var w loaderWaiter
 
-	if img.target == mainChip {
+	if img.Target == firmware.Main {
 		w, err = u.prepareLoader(a)
 		if err != nil {
 			return fmt.Errorf("prepare Main update: %w", err)
@@ -254,13 +256,13 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		defer w.Close()
 	}
 
-	if !writeEnabled && img.target == mainChip {
-		fmt.Fprintf(u.out, "Dry run: would replace Main %s with the image, CRC %08x. No update requested.\n", version(id.main), img.crc)
+	if !writeEnabled && img.Target == firmware.Main {
+		fmt.Fprintf(u.out, "Dry run: would replace Main %s with the image, CRC %08x. No update requested.\n", firmware.FormatVersion(id.main), img.CRC)
 		return nil
 	}
 
 	if !writeEnabled {
-		fmt.Fprintf(u.out, "Dry run: would update %s, CRC %08x -> %08x. No update requested.\n", img.target, id.crc, img.crc)
+		fmt.Fprintf(u.out, "Dry run: would update %s, CRC %08x -> %08x. No update requested.\n", img.Target, id.crc, img.CRC)
 		return nil
 	}
 
@@ -278,7 +280,7 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 
 	s.close()
 
-	if img.target == mainChip {
+	if img.Target == firmware.Main {
 		fmt.Fprintln(u.out, "Main image written and verified in the spare slot. Waiting for the restart...")
 	} else {
 		fmt.Fprintln(u.out, "Device reported OTA success. Waiting for the installed image CRC...")
@@ -289,8 +291,8 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return err
 	}
 
-	if img.target == mainChip {
-		fmt.Fprintf(u.out, "Controller returned with Main %s (was %s).\n", version(after.main), version(id.main))
+	if img.Target == firmware.Main {
+		fmt.Fprintf(u.out, "Controller returned with Main %s (was %s).\n", firmware.FormatVersion(after.main), firmware.FormatVersion(id.main))
 
 		if after.main == id.main {
 			fmt.Fprintln(u.out, "The version did not change. The controller cannot report which Main image is running.")
@@ -299,7 +301,7 @@ func (u *updater) run(ctx context.Context, img *image, writeEnabled bool) error 
 		return nil
 	}
 
-	fmt.Fprintf(u.out, "Verified %s %s after restart, active CRC %08x\n", a.kind, version(after.version), after.crc)
+	fmt.Fprintf(u.out, "Verified %s %s after restart, active CRC %08x\n", a.kind, firmware.FormatVersion(after.version), after.crc)
 
 	return nil
 }
