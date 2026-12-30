@@ -15,6 +15,17 @@ func TestSourceDigestFromFactory(t *testing.T) {
 		t.Skip("stock payload not provided")
 	}
 
+	if err := validateOptionalSource(p, 0x3518); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSourceDigestFromReadback(t *testing.T) {
+	p, dump := os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_NATIVE_SI_3518")
+	if p == "" || dump == "" {
+		t.Skip("stock 3518 UFW and physical readback required")
+	}
+
 	im, err := firmware.Read(p)
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +36,7 @@ func TestSourceDigestFromFactory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := os.ReadFile(os.Getenv("VADER5_NATIVE_SI_3518"))
+	d, err := os.ReadFile(dump)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,10 +47,6 @@ func TestSourceDigestFromFactory(t *testing.T) {
 
 	if !verifiedSourceFlash(d, 0x3518) {
 		t.Fatalf("stock hash mismatch: %x", sha256.Sum256(b))
-	}
-
-	if err := validateOptionalSource(p, 0x3518); err != nil {
-		t.Fatal(err)
 	}
 
 	d[0] ^= 1
