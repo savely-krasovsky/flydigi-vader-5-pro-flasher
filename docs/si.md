@@ -102,3 +102,10 @@ with a chip that is already in BR23 mode. None of them writes to the flash. The 
 format is described in
 [jl-misctools](https://github.com/kagaimiq/jl-misctools) and the
 [JieLi format notes](https://kagaimiq.github.io/jielie/datafmt/newfw.html).
+
+To check packaging offline, set `VADER5_SI_3518` or `VADER5_SI_3605` to the
+corresponding factory UFW path and run `go test -count=1 ./internal/firmware ./internal/si`.
+The tests rebuild the container from its seven file bodies and compare every byte.
+For 3.6.0.5, set `VADER5_SI_APP_3605` to `si/out/sdk/layout.bin` from
+[`si-reconstruction-v1`](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/tree/si-reconstruction-v1/si)
+to rebuild the SDFILE directory with that application and the factory `cfg_tool.bin`.

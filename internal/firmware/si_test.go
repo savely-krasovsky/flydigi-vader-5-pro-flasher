@@ -192,14 +192,13 @@ func TestFactorySI(t *testing.T) {
 
 			checkUFWRebuild(t, img.Data)
 
-			// A mutation in scrambled metadata must fail its CRC and the
-			// whole-container SHA-256 allowlist.
+			// Check the entry CRC independently of the container allowlist.
 			b := bytes.Clone(img.Data)
 			row := ufwDecode(b[ufwHeaderSize+2*ufwEntrySize : ufwHeaderSize+3*ufwEntrySize])
 			b[le.Uint32(row[8:])] ^= 1
 
-			if _, err := parseSI(b); err == nil {
-				t.Fatal("modified factory metadata accepted")
+			if _, err := parseUFW(b); err == nil || !strings.Contains(err.Error(), "isd_config.ini CRC") {
+				t.Fatalf("expected isd_config.ini CRC failure, got %v", err)
 			}
 		})
 	}
