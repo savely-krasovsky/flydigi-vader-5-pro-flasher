@@ -239,7 +239,7 @@ func TestPostConfirmFullTransactionRetry(t *testing.T) {
 				}, func(v bool) { armed = v }, func() error { return nil })
 			}
 
-			err := flashJob{loader: blob, target: target, payload: want, reference: ref, save: func(b []byte) error {
+			err := flashJob{sourceVersion: 0x3605, loader: blob, target: target, payload: want, reference: ref, save: func(b []byte) error {
 				if !bytes.Equal(b, before) {
 					t.Fatal("backup differs")
 				}

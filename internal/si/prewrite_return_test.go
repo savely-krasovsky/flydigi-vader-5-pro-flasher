@@ -201,7 +201,7 @@ func TestRefusalMockTransport(t *testing.T) {
 					return nil
 				})
 			}
-			failure := flashJob{loader: blob, target: target, payload: targetPayload, save: func(b []byte) error {
+			failure := flashJob{sourceVersion: 0x3605, loader: blob, target: target, payload: targetPayload, save: func(b []byte) error {
 				if tc.saveFail {
 					return errors.New("disk full")
 				}

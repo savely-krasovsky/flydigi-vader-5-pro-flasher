@@ -8,6 +8,14 @@ works on Windows and Linux only. Flydigi's own software can update it too.
 ## What is supported
 
 - Factory SI 3.5.1.8 to 3.6.0.5 and back, with Main 7.1.5.4 and RF 1.0.4.8.
+  The physical 3.5.1.8 source check also accepts one exact observed factory
+  marker variant; its code and layout match the reference. All other unknown
+  markers remain refused. The new variant is tested offline only.
+- SI 3.5.1.7 → factory 3.6.0.5 only with the same Main/RF prerequisites.
+  This source-only path recognizes one exact 233472-byte physical payload
+  and marker from two matching full reads. Unknown 3.5.1.7 variants still
+  fail before erase/program, after the backup. No source container or
+  downgrade to 3.5.1.7 is supported. Native update tested offline only.
 - Nothing else: other versions and custom SI images are refused.
 
 The first implementation, in Vader5 Control 2.2.2, was used on real controllers on
@@ -56,7 +64,7 @@ This reads the flash twice, saves it and restarts the controller. It writes noth
 to the flash and never overwrites a file. The folder must support hard links, as
 NTFS does.
 
-It needs RF 1.0.4.8 and Main 7.1.5.4 with SI 3.5.1.8 or 3.6.0.5. An unknown SI image
+It needs RF 1.0.4.8 and Main 7.1.5.4 with SI 3.5.1.7, 3.5.1.8 or 3.6.0.5. An unknown SI image
 can be saved, but not updated.
 
 `--current-main` also allows Main 7.2.2.8 with SI 3.6.0.5. That was tested only with

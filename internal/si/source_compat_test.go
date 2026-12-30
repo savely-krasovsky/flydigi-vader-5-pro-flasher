@@ -347,8 +347,12 @@ func runCompatibleMock(t *testing.T, same bool) {
 				reference = ref
 			}
 
+			sourceVersion := uint16(0x3605)
+			if same && len(reference) == 0 {
+				sourceVersion = 0x3518
+			}
 			err := flashJob{
-				loader: blob, target: target, payload: want, reference: reference,
+				sourceVersion: sourceVersion, loader: blob, target: target, payload: want, reference: reference,
 				save:    func(b []byte) error { saved = bytes.Clone(b); return nil },
 				confirm: func(*firmware.Image) error { confirmCount++; return nil },
 			}.run(context.Background(), "mock port", access, retryablePrewriteRead)

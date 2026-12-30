@@ -29,7 +29,7 @@ func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA strin
 		return nil, errors.New("prior SI backup SHA-256 differs from recorded value")
 	}
 
-	if target == nil || target.Target != firmware.SI || !verifiedSourceFlash(before, oppositeVersion(firmware.SIVersion(target))) {
+	if target == nil || target.Target != firmware.SI || !verifiedStockSourceForTarget(before, firmware.SIVersion(target)) {
 		return nil, errors.New("prior source backup prefix is not exact opposite factory SI for this target")
 	}
 
@@ -42,6 +42,16 @@ func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA strin
 	copy(out, prefix)
 
 	return out, nil
+}
+
+func verifiedStockSourceForTarget(before []byte, target uint16) bool {
+	for _, source := range []uint16{0x3517, 0x3518, 0x3605} {
+		if normalSourceAllowed(source, target) && verifiedSourceFlash(before, source) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // No loader blob, RAM write/jump, enable-write callback invocation or reset.

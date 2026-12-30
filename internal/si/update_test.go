@@ -28,7 +28,7 @@ func TestNormalIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7154, SI: 0x3518, Version: 0x1024}} {
+	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3516, Version: 0x1048}, {Main: 0x7154, SI: 0x3518, Version: 0x1024}} {
 		if validateNormalIdentity(a, bad, 0x3605) == nil {
 			t.Fatal("unverified source accepted")
 		}
@@ -108,6 +108,9 @@ func TestSameVersionSourceIdentity(t *testing.T) {
 }
 
 func fixtureImage(want uint16) *firmware.Image {
+	if want != 0x3518 && want != 0x3605 {
+		return &firmware.Image{Target: firmware.SI}
+	}
 	return &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(want)}
 }
 
@@ -116,7 +119,9 @@ func TestTransition(t *testing.T) {
 		main, old, next uint16
 		ok              bool
 	}{
-		{0x7154, 0x3517, 0x3605, false},
+		{0x7154, 0x3517, 0x3605, true},
+		{0x7154, 0x3517, 0x3518, false},
+		{0x7154, 0x3605, 0x3517, false},
 		{0x7154, 0x3518, 0x3605, true},
 		{0x7154, 0x3605, 0x3605, false},
 		{0x7228, 0x3605, 0x3605, false},

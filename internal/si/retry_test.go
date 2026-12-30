@@ -94,7 +94,7 @@ func TestPrewriteReadRetryPolicy(t *testing.T) {
 }
 
 func TestPrewriteNoLoaderErrorMessage(t *testing.T) {
-	err := flashJob{target: fixtureImage(0x3518)}.run(context.Background(), "mock", func(context.Context, string, deviceAction) error {
+	err := flashJob{sourceVersion: 0x3605, target: fixtureImage(0x3518)}.run(context.Background(), "mock", func(context.Context, string, deviceAction) error {
 		return errors.New("readiness failure")
 	}, retryablePrewriteRead)
 	if err == nil || !strings.Contains(err.Error(), "public RAM loader not established") || !strings.Contains(err.Error(), "no flash erase/program") {

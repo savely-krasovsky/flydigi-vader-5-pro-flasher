@@ -23,6 +23,11 @@ func TestBackupEntryFrame(t *testing.T) {
 		t.Fatal("legacy frame changed", err, frame)
 	}
 
+	old.SI = 0x3517
+	if frame, err := backupEntryFrame(old); err != nil || !bytes.Equal(frame, switchFrame()) {
+		t.Fatal("3517 legacy frame not accepted", err)
+	}
+
 	modern := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048}
 	frame, err = backupEntryFrame(modern)
 	want := make([]byte, 33)
@@ -33,7 +38,7 @@ func TestBackupEntryFrame(t *testing.T) {
 		t.Fatalf("GPA6 frame got %x want %x error %v", frame, want, err)
 	}
 
-	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7228, SI: 0x3605, Version: 0x1024}, {Main: 0x7229, SI: 0x3605, Version: 0x1048}} {
+	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3516, Version: 0x1048}, {Main: 0x7228, SI: 0x3605, Version: 0x1024}, {Main: 0x7229, SI: 0x3605, Version: 0x1048}} {
 		if _, err := backupEntryFrame(bad); err == nil {
 			t.Fatal("unsupported identity accepted", bad)
 		}

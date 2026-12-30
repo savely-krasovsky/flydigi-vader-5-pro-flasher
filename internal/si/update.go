@@ -28,14 +28,13 @@ func validateNormalIdentity(a device.Attachment, id device.Identity, target uint
 }
 
 func ValidateTransition(a device.Attachment, id device.Identity, target uint16, sameStockRestore bool) error {
-	source := oppositeVersion(target)
-	if sameStockRestore && target == 0x3605 {
-		source = 0x3605
+	allowed := normalSourceAllowed(id.SI, target)
+	if sameStockRestore {
+		allowed = id.SI == 0x3605 && target == 0x3605
 	}
 
-	if a.Kind != firmware.RF || id.Main != 0x7154 || id.SI != source || source == 0 ||
-		id.Version != 0x1048 || (sameStockRestore && target != 0x3605) {
-		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, SI %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(source), firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
+	if a.Kind != firmware.RF || id.Main != 0x7154 || !allowed || id.Version != 0x1048 {
+		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, supported SI source for target %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(target), firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 	}
 
 	return nil
@@ -44,7 +43,7 @@ func ValidateTransition(a device.Attachment, id device.Identity, target uint16, 
 func verifyReturn(before, after device.Attachment, old, id device.Identity, target uint16) error {
 	if before.Location != after.Location || after.Kind != firmware.RF ||
 		id.UID != old.UID || id.Main != old.Main || id.Version != old.Version || id.CRC != old.CRC || id.SI != target ||
-		oppositeVersion(target) == 0 || old.SI != oppositeVersion(target) {
+		!normalSourceAllowed(old.SI, target) {
 		return errors.New("returned controller port, board identity, Main/RF or SI version did not match update plan")
 	}
 
@@ -143,16 +142,6 @@ func Update(ctx context.Context, o UpdateOptions) error {
 
 	sameStockRestore := o.CompatibleLightingSource && versionTarget == 0x3605
 
-	versionSource := oppositeVersion(versionTarget)
-	if sameStockRestore {
-		versionSource = 0x3605
-	}
-
-	reference, err := CompatibleSourceReference(o.Source, versionSource, o.CompatibleLightingSource)
-	if err != nil {
-		return err
-	}
-
 	targetPayload, err := firmware.SIPayload(target)
 	if err != nil {
 		return err
@@ -194,6 +183,11 @@ func Update(ctx context.Context, o UpdateOptions) error {
 		return err
 	}
 
+	reference, err := CompatibleSourceReference(o.Source, id.SI, o.CompatibleLightingSource)
+	if err != nil {
+		return err
+	}
+
 	now, err := device.Discover()
 	if err != nil || now != a {
 		return errors.New("USB attachment changed before mode switch")
@@ -208,12 +202,13 @@ func Update(ctx context.Context, o UpdateOptions) error {
 	s.Close()
 
 	job := flashJob{
-		loader:    b,
-		target:    target,
-		payload:   targetPayload,
-		reference: reference,
-		save:      d.save,
-		confirm:   o.Confirm,
+		sourceVersion: id.SI,
+		loader:        b,
+		target:        target,
+		payload:       targetPayload,
+		reference:     reference,
+		save:          d.save,
+		confirm:       o.Confirm,
 	}
 	if err := job.run(ctx, a.Location, withDeviceLocked, retryablePrewriteRead); err != nil {
 		return recoverRefusal(ctx, a, id, err, resetLoaderLocked, waitBackupReturn)
@@ -283,7 +278,7 @@ func CheckTransition(id device.Identity, img *firmware.Image) error {
 		return errors.New("unverified SI image")
 	}
 
-	if oppositeVersion(want) == 0 || id.Main != 0x7154 || id.SI != oppositeVersion(want) || id.Version != 0x1048 {
+	if id.Main != 0x7154 || !normalSourceAllowed(id.SI, want) || id.Version != 0x1048 {
 		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(want), firmware.FormatVersion(id.Version))
 	}
 
