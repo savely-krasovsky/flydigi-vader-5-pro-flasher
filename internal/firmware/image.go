@@ -47,6 +47,15 @@ type Image struct {
 
 // Read reads and checks an image file.
 func Read(path string) (*Image, error) {
+	b, err := readImageFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return Parse(b)
+}
+
+func readImageFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -62,12 +71,7 @@ func Read(path string) (*Image, error) {
 		return nil, errors.New("expected a regular firmware file")
 	}
 
-	b, err := io.ReadAll(io.LimitReader(f, ufwLimit+1))
-	if err != nil {
-		return nil, err
-	}
-
-	return Parse(b)
+	return io.ReadAll(io.LimitReader(f, ufwLimit+1))
 }
 
 // The F5 has two B80 targets with the same boot marker, VID and PID.

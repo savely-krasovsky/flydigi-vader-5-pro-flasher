@@ -102,7 +102,7 @@ func TestSIComponentsRequireFactoryImage(t *testing.T) {
 		}
 	}
 
-	if _, err := PackSI(make([]byte, 217948), nil); err == nil {
+	if _, err := packSI(make([]byte, 217948), nil); err == nil {
 		t.Fatal("accepted an unknown application of the right size")
 	}
 }
@@ -132,7 +132,7 @@ func checkAppRebuild(t *testing.T, img *Image) {
 		t.Logf("rebuilding from %s", path)
 	}
 
-	got, err := PackSI(app, files)
+	got, err := packSI(app, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func checkAppRebuild(t *testing.T, img *Image) {
 	bad := bytes.Clone(app)
 	bad[0] ^= 1
 
-	if _, err := PackSI(bad, files); err == nil {
+	if _, err := packSI(bad, files); err == nil {
 		t.Fatal("accepted a changed application")
 	}
 
@@ -153,7 +153,7 @@ func checkAppRebuild(t *testing.T, img *Image) {
 		changed[0] ^= 1
 		files[name] = changed
 
-		if _, err := PackSI(app, files); err == nil {
+		if _, err := packSI(app, files); err == nil {
 			t.Errorf("accepted a change to %s", name)
 		}
 
@@ -162,7 +162,7 @@ func checkAppRebuild(t *testing.T, img *Image) {
 
 	delete(files, "tail.bin")
 
-	if _, err := PackSI(app, files); err == nil {
+	if _, err := packSI(app, files); err == nil {
 		t.Fatal("accepted missing tail")
 	}
 }

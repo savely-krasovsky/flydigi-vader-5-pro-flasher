@@ -57,7 +57,16 @@ func SIComponents(img *Image) (map[string][]byte, error) {
 }
 
 // PackSI rebuilds an exact factory UFW without a controller or the vendor tools.
-func PackSI(app []byte, files map[string][]byte) (*Image, error) {
+func PackSI(path string, files map[string][]byte) (*Image, error) {
+	app, err := readImageFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return packSI(app, files)
+}
+
+func packSI(app []byte, files map[string][]byte) (*Image, error) {
 	version := siAppVersion(app)
 	if version == 0 {
 		return nil, errors.New("pack-si requires the exact factory SI 3.5.1.8 or 3.6.0.5 application")
