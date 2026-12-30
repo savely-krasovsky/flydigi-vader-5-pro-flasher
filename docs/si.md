@@ -103,9 +103,24 @@ format is described in
 [jl-misctools](https://github.com/kagaimiq/jl-misctools) and the
 [JieLi format notes](https://kagaimiq.github.io/jielie/datafmt/newfw.html).
 
-To check packaging offline, set `VADER5_SI_3518` or `VADER5_SI_3605` to the
-corresponding factory UFW path and run `go test -count=1 ./internal/firmware ./internal/si`.
-The tests rebuild the container from its seven file bodies and compare every byte.
-For 3.6.0.5, set `VADER5_SI_APP_3605` to `si/out/sdk/layout.bin` from
-[`si-reconstruction-v1`](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/tree/si-reconstruction-v1/si)
-to rebuild the SDFILE directory with that application and the factory `cfg_tool.bin`.
+## Rebuild a factory UFW offline
+
+`pack-si` accepts the exact 3.5.1.8 or 3.6.0.5 application. For 3.6.0.5 use
+`si/out/sdk/layout.bin` from [`si-reconstruction-v1`](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/tree/si-reconstruction-v1/si).
+The tool checks the final factory SHA-256 before creating a new file.
+
+```sh
+flydigi-vader-5-pro-flasher pack-si --template si_chip_V3605.ufw layout.bin out.ufw
+```
+
+To embed the vendor components locally, run these commands from the flasher
+repository. Supply one or both factory UFWs to the first command.
+
+```sh
+go run ./tools/siembed si_chip_V3605.ufw
+go build -tags siembed .
+./flydigi-vader-5-pro-flasher pack-si layout.bin out.ufw
+```
+
+The local build includes the files in `siassets/` needed for packing.
+Release builds omit them. The USB loader is only needed for device operations.

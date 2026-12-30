@@ -104,9 +104,24 @@ SI 3.6.0.5, в которой изменены только цвета подс�
 Формат UFW описан в [jl-misctools](https://github.com/kagaimiq/jl-misctools) и
 [заметках о форматах JieLi](https://kagaimiq.github.io/jielie/datafmt/newfw.html).
 
-Чтобы проверить упаковку без геймпада, укажите путь к заводскому UFW в
-`VADER5_SI_3518` или `VADER5_SI_3605` и запустите `go test -count=1 ./internal/firmware ./internal/si`.
-Тесты заново соберут контейнер из семи файлов и сравнят его с оригиналом побайтно.
-Для 3.6.0.5 можно указать в `VADER5_SI_APP_3605` путь к `si/out/sdk/layout.bin` из
-[`si-reconstruction-v1`](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/tree/si-reconstruction-v1/si).
-Тогда тест пересоберёт каталог SDFILE с этим приложением и заводским `cfg_tool.bin`.
+## Сборка заводского UFW без геймпада
+
+`pack-si` принимает точную копию приложения 3.5.1.8 или 3.6.0.5. Для 3.6.0.5
+подходит `si/out/sdk/layout.bin` из [`si-reconstruction-v1`](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/tree/si-reconstruction-v1/si).
+Перед созданием нового файла программа сверяет SHA-256 результата с заводским.
+
+```sh
+flydigi-vader-5-pro-flasher pack-si --template si_chip_V3605.ufw layout.bin out.ufw
+```
+
+Чтобы встроить служебные файлы в локальную сборку, запустите команды из корня
+репозитория flasher. Первой команде можно передать один или оба заводских UFW.
+
+```sh
+go run ./tools/siembed si_chip_V3605.ufw
+go build -tags siembed .
+./flydigi-vader-5-pro-flasher pack-si layout.bin out.ufw
+```
+
+В локальную сборку попадут нужные для упаковки файлы из `siassets/`.
+В релизах их нет. USB-загрузчик нужен только для работы с устройством.
