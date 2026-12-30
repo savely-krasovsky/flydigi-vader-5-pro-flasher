@@ -28,14 +28,7 @@ func legacy3517Fixture(t *testing.T) []byte {
 		t.Fatal("unrecognized 3517 fixture")
 	}
 
-	f := bytes.Repeat([]byte{0xff}, physicalFlashSize)
-	copy(f, raw[:firmware.SIFlashSize])
-
-	for i := firmware.SIFlashSize; i < len(f); i += 83 {
-		f[i] = byte(i % 251)
-	}
-
-	return f
+	return legacyMockFlash(raw)
 }
 
 func Test3517SourceGuards(t *testing.T) {

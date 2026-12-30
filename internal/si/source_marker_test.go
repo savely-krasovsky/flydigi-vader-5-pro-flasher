@@ -37,8 +37,35 @@ func TestVerifiedPhysicalSourceDigest(t *testing.T) {
 	}
 }
 
-// Read only the pinned code/marker region into a synthetic flash. The observed
-// private settings area is not included in the repository or the mock storage.
+// Use the same synthetic settings for every mock upgrade. Real settings from
+// an optional readback must never enter the mock storage.
+func legacyMockFlash(source []byte) []byte {
+	full := bytes.Repeat([]byte{0xff}, physicalFlashSize)
+	copy(full, source[:firmware.SIFlashSize])
+
+	for i := firmware.SIFlashSize; i < len(full); i += 83 {
+		full[i] = byte(i % 251)
+	}
+
+	return full
+}
+
+func stock3518Payload(t *testing.T) []byte {
+	t.Helper()
+
+	img, err := firmware.Read(getFixture3518(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stock, err := firmware.SIPayload(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return stock
+}
+
 func alternate3518Fixture(t *testing.T) []byte {
 	t.Helper()
 
@@ -56,15 +83,7 @@ func alternate3518Fixture(t *testing.T) []byte {
 		t.Fatal("local fixture is not recognized")
 	}
 
-	img, err := firmware.Read(getFixture3518(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	stock, err := firmware.SIPayload(img)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stock := stock3518Payload(t)
 
 	if !bytes.Equal(f[:0x38fe0], stock[:0x38fe0]) ||
 		!bytes.Equal(f[0x38ff8:0x38ffe], stock[0x38ff8:0x38ffe]) {
@@ -87,14 +106,7 @@ func alternate3518Fixture(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 
-	full := bytes.Repeat([]byte{0xff}, physicalFlashSize)
-	copy(full, f[:firmware.SIFlashSize])
-
-	for i := firmware.SIFlashSize; i < len(full); i += 83 {
-		full[i] = byte(i % 251)
-	}
-
-	return full
+	return legacyMockFlash(f)
 }
 
 func TestAlternate3518SourceGuard(t *testing.T) {
@@ -128,6 +140,10 @@ func TestAlternate3518SourceGuard(t *testing.T) {
 	}
 }
 
+func TestFactory3518MockUpgrade(t *testing.T) {
+	runExactLegacyMockUpgrade(t, legacyMockFlash(stock3518Payload(t)), 0x3518)
+}
+
 func TestAlternate3518MockUpgrade(t *testing.T) {
 	runExactLegacyMockUpgrade(t, alternate3518Fixture(t), 0x3518)
 }
@@ -156,7 +172,7 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 		cancel, changeAfterConfirm, damageTail bool
 		wantSuccess                            bool
 	}{
-		{name: "exact alternate", alter: -1, wantSuccess: true},
+		{name: "exact source", alter: -1, wantSuccess: true},
 		{name: "changed code refused", alter: 0x8000},
 		{name: "changed marker refused", alter: 0x38ffe},
 		{name: "cancel before write", alter: -1, cancel: true},
