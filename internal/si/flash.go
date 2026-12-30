@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
@@ -203,19 +204,21 @@ const physicalSHA256V3517 = "850fc014cd0ac23f5d2c3809ddbaa24cfeadfc1cffbc931f7fa
 
 const physicalSHA256V3605 = "461c04faa6af7949373db25ffbf329e8b45143c6dad10d4cca7bdb1e0a953380"
 
-func oppositeVersion(v uint16) uint16 {
-	switch v {
+// 3.5.1.7 is a source only. A backup for a 3.6.0.5 upgrade can therefore
+// contain either of two versions, even when the previous device is offline.
+func stockSources(target uint16) []uint16 {
+	switch target {
 	case 0x3518:
-		return 0x3605
+		return []uint16{0x3605}
 	case 0x3605:
-		return 0x3518
+		return []uint16{0x3517, 0x3518}
 	}
 
-	return 0
+	return nil
 }
 
 func normalSourceAllowed(source, target uint16) bool {
-	return oppositeVersion(target) != 0 && (source == oppositeVersion(target) || (source == 0x3517 && target == 0x3605))
+	return slices.Contains(stockSources(target), source)
 }
 
 func physicalHash(v uint16) string {

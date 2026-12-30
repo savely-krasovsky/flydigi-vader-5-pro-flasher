@@ -14,7 +14,6 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-// Only the audited stock-to-opposite-stock case for independent verification.
 // A prior backup is supplied with its exact recorded SHA-256, which must
 // match the complete private file. The untouched tail comes from that backup
 // and the expected prefix comes from the exact whitelisted factory target.
@@ -30,7 +29,7 @@ func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA strin
 	}
 
 	if target == nil || target.Target != firmware.SI || !verifiedStockSourceForTarget(before, firmware.SIVersion(target)) {
-		return nil, errors.New("prior source backup prefix is not exact opposite factory SI for this target")
+		return nil, errors.New("prior SI backup must match a known factory source for this target")
 	}
 
 	prefix, err := firmware.SIPayload(target)
@@ -45,8 +44,8 @@ func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA strin
 }
 
 func verifiedStockSourceForTarget(before []byte, target uint16) bool {
-	for _, source := range []uint16{0x3517, 0x3518, 0x3605} {
-		if normalSourceAllowed(source, target) && verifiedSourceFlash(before, source) {
+	for _, source := range stockSources(target) {
+		if verifiedSourceFlash(before, source) {
 			return true
 		}
 	}

@@ -136,7 +136,7 @@ func Update(ctx context.Context, o UpdateOptions) error {
 	}
 
 	versionTarget := firmware.SIVersion(target)
-	if target.Target != firmware.SI || oppositeVersion(versionTarget) == 0 {
+	if target.Target != firmware.SI || len(stockSources(versionTarget)) == 0 {
 		return errors.New("only verified stock SI 3518 / 3605 supported")
 	}
 

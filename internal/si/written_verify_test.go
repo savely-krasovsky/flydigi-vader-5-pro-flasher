@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,9 +15,21 @@ import (
 )
 
 func TestWrittenExpectedStock(t *testing.T) {
-	before, _ := compatTestPayload(t)
+	before3605, _ := compatTestPayload(t)
+	before3518 := legacyMockFlash(stock3518Payload(t))
 
-	target, err := firmware.Read(getFixture3518(t))
+	t.Run("upgrade", func(t *testing.T) {
+		checkWrittenStock(t, before3518, os.Getenv("VADER5_SI_3605"))
+	})
+	t.Run("rollback", func(t *testing.T) {
+		checkWrittenStock(t, before3605, getFixture3518(t))
+	})
+}
+
+func checkWrittenStock(t *testing.T, before []byte, path string) {
+	t.Helper()
+
+	target, err := firmware.Read(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,6 +48,10 @@ func TestWrittenExpectedStock(t *testing.T) {
 
 	if !bytes.Equal(want[:firmware.SIFlashSize], prefix) || !bytes.Equal(want[firmware.SIFlashSize:], before[firmware.SIFlashSize:]) {
 		t.Fatal("wrong expected bytes")
+	}
+
+	if verifiedStockSourceForTarget(want, firmware.SIVersion(target)) || verifiedStockSourceForTarget(before, 0x3517) {
+		t.Fatal("same-version update or source-only target accepted")
 	}
 
 	if _, err = expectedWrittenStock(target, before, strings.Repeat("0", 64)); err == nil {
