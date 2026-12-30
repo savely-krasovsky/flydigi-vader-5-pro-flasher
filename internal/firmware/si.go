@@ -232,16 +232,19 @@ func parseSI(b []byte) (*Image, error) {
 	return &Image{SI, b, crcMPEG2(parts[0]), digest, false}, nil
 }
 
-// SIPayload reconstructs the verified factory sector payload offline. The official
-// updater replaces the final 16 bytes with its format/version/mode marker
-// and the CRC fields from the authenticated blimit metadata. This is not a
-// generic/custom image policy: only the exact factory images are accepted.
-func SIPayload(img *Image) ([]byte, error) {
+func verifiedSIParts(img *Image) (*ufwParts, error) {
 	if img == nil || img.Target != SI || SIVersion(img) == 0 || sha256.Sum256(img.Data) != img.Digest {
 		return nil, errors.New("only an exact verified SI factory payload may be reconstructed")
 	}
 
-	parts, err := parseUFW(img.Data)
+	return parseUFW(img.Data)
+}
+
+// SIPayload reconstructs the verified factory sector payload offline. The official
+// updater replaces the final 16 bytes with its format/version/mode marker
+// and the CRC fields from the authenticated blimit metadata.
+func SIPayload(img *Image) ([]byte, error) {
+	parts, err := verifiedSIParts(img)
 	if err != nil {
 		return nil, err
 	}

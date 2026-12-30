@@ -95,6 +95,78 @@ func TestUFWStructure(t *testing.T) {
 	}
 }
 
+func TestSIComponentsRequireFactoryImage(t *testing.T) {
+	for _, img := range []*Image{nil, {Target: RF}, {Target: SI, Data: ufwFixture()}} {
+		if _, err := SIComponents(img); err == nil {
+			t.Fatal("accepted unverified SI template")
+		}
+	}
+
+	if _, err := PackSI(make([]byte, 217948), nil); err == nil {
+		t.Fatal("accepted an unknown application of the right size")
+	}
+}
+
+func checkAppRebuild(t *testing.T, img *Image) {
+	t.Helper()
+
+	files, err := SIComponents(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parts, err := parseUFW(img.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	area := UFWRegion(parts[0][siBootSize:SIFlashSize-16], 0x5f0f, 0)
+	app := area[siDirSize : siDirSize+le.Uint32(area[40:])]
+
+	if path := os.Getenv("VADER5_SI_APP_3605"); path != "" && SIVersion(img) == 0x3605 {
+		app, err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Logf("rebuilding from %s", path)
+	}
+
+	got, err := PackSI(app, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(img.Data, got.Data) {
+		t.Fatal("rebuilt application and vendor components differ from the original UFW")
+	}
+
+	bad := bytes.Clone(app)
+	bad[0] ^= 1
+
+	if _, err := PackSI(bad, files); err == nil {
+		t.Fatal("accepted a changed application")
+	}
+
+	for name, body := range files {
+		changed := bytes.Clone(body)
+		changed[0] ^= 1
+		files[name] = changed
+
+		if _, err := PackSI(app, files); err == nil {
+			t.Errorf("accepted a change to %s", name)
+		}
+
+		files[name] = body
+	}
+
+	delete(files, "tail.bin")
+
+	if _, err := PackSI(app, files); err == nil {
+		t.Fatal("accepted missing tail")
+	}
+}
+
 func TestFactorySI(t *testing.T) {
 	for _, tc := range []struct {
 		env  string
@@ -119,6 +191,7 @@ func TestFactorySI(t *testing.T) {
 			}
 
 			checkUFWRebuild(t, img.Data)
+			checkAppRebuild(t, img)
 
 			// Check the entry CRC independently of the container allowlist.
 			b := bytes.Clone(img.Data)

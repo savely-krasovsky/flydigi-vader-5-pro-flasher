@@ -47,84 +47,10 @@ func compatEncode(full, area []byte) {
 	copy(full[areaBase3605:], firmware.UFWRegion(area, 0x5f0f, 0))
 }
 
-// Rebuild the six SDFILE entries from the 3605 layout. The vendor supplies
-// cfg_tool.bin. An optional app.bin comes from the si-reconstruction-v1 tag.
 func TestFactoryAppArea3605(t *testing.T) {
 	_, stock := compatTestPayload(t)
-
-	original := area3605(stock)
-	if err := validateArea3605(original); err != nil {
+	if err := validateArea3605(area3605(stock)); err != nil {
 		t.Fatal(err)
-	}
-
-	const cfgOffset = appOffset3605 + appLen3605
-
-	app := original[appOffset3605:cfgOffset]
-
-	if path := os.Getenv("VADER5_SI_APP_3605"); path != "" {
-		tagged, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !bytes.Equal(tagged, app) {
-			t.Fatal("expected the exact 3605 application from si-reconstruction-v1")
-		}
-
-		t.Logf("verified %d bytes of app.bin against %s", len(tagged), path)
-		app = tagged
-	}
-
-	area := bytes.Repeat([]byte{0xff}, areaLen3605)
-	copy(area[appOffset3605:], app)
-	copy(area[cfgOffset:], original[cfgOffset:areaLen3605])
-
-	files := [...]struct {
-		name           string
-		offset, length uint32
-		flags, align   byte
-		last, dataCRC  uint16
-	}{
-		{"app_area_head", 0x1e000c0, areaLen3605, 0x83, 0xff, 1, 0},
-		{"app.bin", appOffset3605, appLen3605, 0x82, 0xff, 0, 0},
-		{"cfg_tool.bin", cfgOffset, areaLen3605 - cfgOffset, 0x82, 0xff, 0, firmware.UFWCRC(area[cfgOffset:])},
-		{"VM", vmStart3605, 8192, 0x12, 0x81, 0, 0x0101},
-		{"PRCT", 0, firmware.SIFlashSize, 0x92, 0x82, 0, 0xffff},
-		{"BTIF", 0x7e000, 4096, 0x92, 0x81, 1, 0xffff},
-	}
-
-	for i, file := range files {
-		entry := area[i*32 : (i+1)*32]
-		le.PutUint16(entry[2:], file.dataCRC)
-		le.PutUint32(entry[4:], file.offset)
-		le.PutUint32(entry[8:], file.length)
-		entry[12], entry[13] = file.flags, file.align
-		le.PutUint16(entry[14:], file.last)
-		copy(entry[16:], file.name+"\x00")
-
-		// The partition records also keep the size or a placement rule
-		// in the last four bytes of the name field.
-		switch file.name {
-		case "VM":
-			le.PutUint32(entry[28:], file.length)
-		case "PRCT":
-			copy(entry[28:], "CODE")
-		case "BTIF":
-			copy(entry[28:], "AUTO")
-		}
-
-		le.PutUint16(entry, firmware.UFWCRC(entry[2:]))
-	}
-
-	// compatEncode finishes the app.bin and app_area_head CRCs. The rest
-	// of the slot is erased until the updater's separate 16-byte marker.
-	rebuilt := bytes.Repeat([]byte{0xff}, firmware.SIFlashSize-16)
-	compatEncode(rebuilt, area)
-
-	for i, b := range rebuilt[areaBase3605:] {
-		if b != stock[areaBase3605+i] {
-			t.Fatalf("SDFILE mismatch at flash offset %#x", areaBase3605+i)
-		}
 	}
 }
 
