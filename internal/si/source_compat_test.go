@@ -51,6 +51,7 @@ func compatEncode(full, area []byte) {
 // cfg_tool.bin. An optional app.bin comes from the si-reconstruction-v1 tag.
 func TestFactoryAppArea3605(t *testing.T) {
 	_, stock := compatTestPayload(t)
+
 	original := area3605(stock)
 	if err := validateArea3605(original); err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func TestFactoryAppArea3605(t *testing.T) {
 	const cfgOffset = appOffset3605 + appLen3605
 
 	app := original[appOffset3605:cfgOffset]
+
 	if path := os.Getenv("VADER5_SI_APP_3605"); path != "" {
 		tagged, err := os.ReadFile(path)
 		if err != nil {
@@ -351,6 +353,7 @@ func runCompatibleMock(t *testing.T, same bool) {
 			if same && len(reference) == 0 {
 				sourceVersion = 0x3518
 			}
+
 			err := flashJob{
 				sourceVersion: sourceVersion, loader: blob, target: target, payload: want, reference: reference,
 				save:    func(b []byte) error { saved = bytes.Clone(b); return nil },

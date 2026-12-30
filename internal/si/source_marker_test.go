@@ -31,6 +31,7 @@ func TestVerifiedPhysicalSourceDigest(t *testing.T) {
 			t.Errorf("unexpected verdict for %04x/%s", tc.version, tc.digest)
 		}
 	}
+
 	if physicalHash(0x3518) != physicalSHA256V3518 || physicalHash(0x3518) == physicalSHA256V3518AltMarker {
 		t.Fatal("canonical optional UFW source digest changed")
 	}
@@ -45,10 +46,12 @@ func alternate3518Fixture(t *testing.T) []byte {
 	if p == "" {
 		t.Skip("requires local evidence for the 3518 marker variant")
 	}
+
 	f, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(f) != physicalFlashSize || !verifiedSourceFlash(f, 0x3518) {
 		t.Fatal("local fixture is not recognized")
 	}
@@ -57,14 +60,17 @@ func alternate3518Fixture(t *testing.T) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	stock, err := firmware.SIPayload(img)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(f[:0x38fe0], stock[:0x38fe0]) ||
 		!bytes.Equal(f[0x38ff8:0x38ffe], stock[0x38ff8:0x38ffe]) {
 		t.Fatal("observed variant differs outside the known marker fields")
 	}
+
 	count := 0
 
 	for i := 0x38fe0; i < firmware.SIFlashSize; i++ {
@@ -72,9 +78,11 @@ func alternate3518Fixture(t *testing.T) []byte {
 			count++
 		}
 	}
+
 	if count != 17 {
 		t.Fatal("unexpected marker difference count", count)
 	}
+
 	if err := validateOptionalSource(getFixture3518(t), 0x3518); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +93,7 @@ func alternate3518Fixture(t *testing.T) []byte {
 	for i := firmware.SIFlashSize; i < len(full); i += 83 {
 		full[i] = byte(i % 251)
 	}
+
 	return full
 }
 
@@ -100,15 +109,19 @@ func TestAlternate3518SourceGuard(t *testing.T) {
 		if verifiedSourceFlash(f, 0x3518) {
 			t.Fatalf("changed code accepted: %x", i)
 		}
+
 		f[i] ^= 1
 	}
+
 	for i := 0x38fe0; i < firmware.SIFlashSize; i++ {
 		f[i] ^= 1
 		if verifiedSourceFlash(f, 0x3518) {
 			t.Fatalf("arbitrary marker accepted: %x", i)
 		}
+
 		f[i] ^= 1
 	}
+
 	f[firmware.SIFlashSize] ^= 1
 	if !verifiedSourceFlash(f, 0x3518) {
 		t.Fatal("device settings should not enter source digest")
@@ -124,14 +137,17 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 	if p == "" {
 		t.Skip("requires stock 3605 UFW")
 	}
+
 	target, err := firmware.Read(p)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	want, err := firmware.SIPayload(target)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	blob := readFixtureBlob(t, getFixtureLoader(t))
 
 	for _, tc := range []struct {
@@ -152,16 +168,19 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 			if tc.alter >= 0 {
 				initial[tc.alter] ^= 1
 			}
+
 			storage := bytes.Clone(initial)
 			ram := make([]byte, len(blob))
 			armed, writes, confirmCount := false, 0, 0
 
 			var saved []byte
+
 			access := func(_ context.Context, _ string, action deviceAction) error {
 				return action(func(_ context.Context, out bool, c [16]byte, b []byte) error {
 					if err := validateCommand(out, c, b, armed); err != nil {
 						t.Fatal(err)
 					}
+
 					pos := binary.BigEndian.Uint32(c[2:6])
 					switch op := binary.BigEndian.Uint16(c[:2]); op {
 					case 0xfb06:
@@ -186,6 +205,7 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 						writes++
 
 						copy(storage[pos:pos+sectorSize], bytes.Repeat([]byte{0xff}, sectorSize))
+
 						b[0], b[1] = 0xfb, 0x01
 					case 0xfb04:
 						if pos+uint32(len(b)) > firmware.SIFlashSize {
@@ -198,16 +218,19 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 							if storage[int(pos)+i]&v != v {
 								t.Fatal("illegal NOR program")
 							}
+
 							storage[int(pos)+i] &= v
 						}
 					default:
 						t.Fatal("unexpected command", op)
 					}
+
 					return nil
 				}, func(v bool) {
 					if !v && armed && tc.damageTail {
 						storage[firmware.SIFlashSize] ^= 1
 					}
+
 					armed = v
 				}, func() error { return nil })
 			}
@@ -220,16 +243,20 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 					if tc.cancel {
 						return errors.New("test refusal")
 					}
+
 					if tc.changeAfterConfirm {
 						storage[firmware.SIFlashSize] ^= 1
 					}
+
 					return nil
 				},
 			}
+
 			err := job.run(context.Background(), "mock", access, retryablePrewriteRead)
 			if (err == nil) != tc.wantSuccess || !bytes.Equal(saved, initial) || armed {
 				t.Fatalf("err=%v backup=%t armed=%t", err, bytes.Equal(saved, initial), armed)
 			}
+
 			if tc.wantSuccess {
 				if confirmCount != 1 || writes == 0 || !bytes.Equal(storage[:firmware.SIFlashSize], want) ||
 					!bytes.Equal(storage[firmware.SIFlashSize:], initial[firmware.SIFlashSize:]) {

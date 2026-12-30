@@ -111,6 +111,7 @@ func fixtureImage(want uint16) *firmware.Image {
 	if want != 0x3518 && want != 0x3605 {
 		return &firmware.Image{Target: firmware.SI}
 	}
+
 	return &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(want)}
 }
 
