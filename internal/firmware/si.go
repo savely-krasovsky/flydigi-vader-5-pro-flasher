@@ -11,10 +11,27 @@ const (
 	SI            Target = "si"
 	ufwHeaderSize        = 64
 	ufwEntrySize         = 80
-	ufwEntries           = 7
+	ufwEntries           = len(ufwFiles)
+	ufwDataOffset        = 1024
 	ufwLimit             = 1024 * 1024
 	SIFlashSize          = 233472
 )
+
+var ufwFiles = [...]struct {
+	typ    uint16
+	name   string
+	masked bool
+}{
+	{0, "flash.bin", false},
+	{2, "info.log", false},
+	{52, "isd_config.ini", true},
+	{100, "ota.bin", false},
+	{251, "script.ver", true},
+	{161, "blimit.bin", true},
+	{255, "tail.bin", false},
+}
+
+type ufwParts [ufwEntries][]byte
 
 // Only exact factory containers are accepted until all UFW entry types and
 // the vendor's SI update exchange have been independently validated.
@@ -117,13 +134,13 @@ func UFWRegion(b []byte, seed uint16, offset uint32) []byte {
 
 // parseUFW verifies the container and every entry's CRC independently of
 // the exact-file allowlist.
-func parseUFW(b []byte) ([]byte, error) {
+func parseUFW(b []byte) (*ufwParts, error) {
 	if len(b) < ufwHeaderSize+ufwEntries*ufwEntrySize || len(b) > ufwLimit || !validUFWHeader(b) {
 		return nil, errors.New("invalid SI UFW header or chip family")
 	}
 
 	h := ufwDecode(b[:ufwHeaderSize])
-	if le.Uint32(h[4:]) != uint32(len(b)) || le.Uint16(h[8:]) != ufwEntries {
+	if le.Uint32(h[4:]) != uint32(len(b)) || le.Uint16(h[8:]) != uint16(ufwEntries) {
 		return nil, errors.New("invalid SI UFW length or entry count")
 	}
 
@@ -132,9 +149,6 @@ func parseUFW(b []byte) ([]byte, error) {
 		return nil, errors.New("invalid SI UFW entry table CRC")
 	}
 
-	types := [...]uint16{0, 2, 52, 100, 251, 161, 255}
-	names := [...]string{"flash.bin", "info.log", "isd_config.ini", "ota.bin", "script.ver", "blimit.bin", "tail.bin"}
-
 	tail := b[len(b)-64:]
 	if UFWCRC(tail[:32]) != le.Uint16(tail[32:]) {
 		return nil, errors.New("invalid SI UFW tail descriptor CRC")
@@ -142,16 +156,16 @@ func parseUFW(b []byte) ([]byte, error) {
 
 	seed := ufwTailSeed(tail[:32])
 
-	var flash []byte
+	var parts ufwParts
 
-	end := uint64(1024)
+	end := uint64(ufwDataOffset)
 
-	for i, typ := range types {
+	for i, file := range ufwFiles {
 		row := ufwDecode(table[i*ufwEntrySize : (i+1)*ufwEntrySize])
 		off, n, padded := uint64(le.Uint32(row[8:])), uint64(le.Uint32(row[12:])), uint64(le.Uint32(row[16:]))
 		name := string(bytes.TrimRight(row[64:], "\x00"))
 
-		if le.Uint16(row) != typ || le.Uint16(row[2:]) != uint16(i) || name != names[i] {
+		if le.Uint16(row) != file.typ || le.Uint16(row[2:]) != uint16(i) || name != file.name {
 			return nil, errors.New("unexpected SI UFW entry identity")
 		}
 
@@ -164,13 +178,12 @@ func parseUFW(b []byte) ([]byte, error) {
 		end = off + padded
 		body := b[off : off+n]
 		regionOff, regionLen := uint64(le.Uint32(row[20:])), uint64(le.Uint32(row[24:]))
-		masked := i == 2 || i == 4 || i == 5
 
-		if regionOff != 0 || (masked && regionLen != padded) || (!masked && regionLen != 0) {
+		if regionOff != 0 || (file.masked && regionLen != padded) || (!file.masked && regionLen != 0) {
 			return nil, errors.New("unexpected SI UFW metadata scrambling range")
 		}
 
-		if masked {
+		if file.masked {
 			body = UFWRegion(b[off:end], seed, uint32(off))[:n]
 		}
 
@@ -178,15 +191,18 @@ func parseUFW(b []byte) ([]byte, error) {
 			return nil, fmt.Errorf("invalid SI UFW %s CRC", name)
 		}
 
+		if i == 5 && (n != 144 || padded != 160) {
+			return nil, errors.New("unexpected SI blimit size")
+		}
+
 		if i == 6 && (n != 64 || padded != 64) {
 			return nil, errors.New("unexpected SI UFW tail size")
 		}
 
-		if i == 0 {
-			flash = body
-		}
+		parts[i] = body
 	}
 
+	flash := parts[0]
 	if end != uint64(len(b)) || len(flash) != SIFlashSize {
 		return nil, errors.New("unexpected SI UFW flash image size")
 	}
@@ -199,11 +215,11 @@ func parseUFW(b []byte) ([]byte, error) {
 		return nil, errors.New("not a supported Vader 5 Pro SI flash image")
 	}
 
-	return flash, nil
+	return &parts, nil
 }
 
 func parseSI(b []byte) (*Image, error) {
-	flash, err := parseUFW(b)
+	parts, err := parseUFW(b)
 	if err != nil {
 		return nil, err
 	}
@@ -213,10 +229,10 @@ func parseSI(b []byte) (*Image, error) {
 		return nil, errors.New("SI UFW is not a verified factory image (SHA-256)")
 	}
 
-	return &Image{SI, b, crcMPEG2(flash), digest, false}, nil
+	return &Image{SI, b, crcMPEG2(parts[0]), digest, false}, nil
 }
 
-// Reconstruct the verified factory 3605 sector payload offline. The official
+// SIPayload reconstructs the verified factory sector payload offline. The official
 // updater replaces the final 16 bytes with its format/version/mode marker
 // and the CRC fields from the authenticated blimit metadata. This is not a
 // generic/custom image policy: only the exact factory images are accepted.
@@ -225,21 +241,12 @@ func SIPayload(img *Image) ([]byte, error) {
 		return nil, errors.New("only an exact verified SI factory payload may be reconstructed")
 	}
 
-	flash, err := parseUFW(img.Data)
+	parts, err := parseUFW(img.Data)
 	if err != nil {
 		return nil, err
 	}
 
-	b := img.Data
-	entry := ufwDecode(b[ufwHeaderSize+5*ufwEntrySize : ufwHeaderSize+6*ufwEntrySize])
-
-	off, n, padded := le.Uint32(entry[8:]), le.Uint32(entry[12:]), le.Uint32(entry[16:])
-	if n != 144 || padded != 160 {
-		return nil, errors.New("unexpected SI blimit size")
-	}
-
-	seed := ufwTailSeed(b[len(b)-64 : len(b)-32])
-	limit := UFWRegion(b[off:off+padded], seed, off)[:n]
+	limit := parts[5]
 	internal := jlScramble(limit, le.Uint16(limit[14:16]))
 	copy(internal[14:16], limit[14:16])
 
@@ -247,7 +254,7 @@ func SIPayload(img *Image) ([]byte, error) {
 		return nil, errors.New("invalid SI blimit internal CRC or mode")
 	}
 
-	payload := bytes.Clone(flash)
+	payload := bytes.Clone(parts[0])
 
 	marker := payload[len(payload)-16:]
 	if !bytes.Equal(marker, bytes.Repeat([]byte{0xff}, 16)) {

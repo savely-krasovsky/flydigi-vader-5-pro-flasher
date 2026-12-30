@@ -7,19 +7,12 @@ import (
 	"testing"
 )
 
-func sealUFWHeader(b []byte) {
-	h := ufwDecode(b[:ufwHeaderSize])
-	le.PutUint16(h[2:], UFWCRC(b[ufwHeaderSize:ufwHeaderSize+ufwEntries*ufwEntrySize]))
-	le.PutUint16(h, UFWCRC(h[2:]))
-	copy(b, ufwDecode(h))
-}
-
 func editUFWEntry(b []byte, i int, edit func([]byte)) {
 	off := ufwHeaderSize + i*ufwEntrySize
 	row := ufwDecode(b[off : off+ufwEntrySize])
 	edit(row)
 	copy(b[off:], ufwDecode(row))
-	sealUFWHeader(b)
+	sealUFWHeader(b, ufwDecode(b[:ufwHeaderSize]))
 }
 
 func ufwFixture() []byte {
@@ -38,85 +31,20 @@ func ufwFixture() []byte {
 	copy(tail, "test descriptor")
 	le.PutUint16(tail[32:], UFWCRC(tail[:32]))
 
-	return buildTestUFW([ufwEntries][]byte{
+	return buildUFW(ufwParts{
 		flash, nil, []byte("test config"), make([]byte, 65), []byte("test script"), make([]byte, 144), tail,
 	})
 }
 
-// Only rebuild the envelope. The flash image, blimit and tail are inputs,
-// just like the other file bodies. No header, table or padding is reused.
-func buildTestUFW(parts [ufwEntries][]byte) []byte {
-	files := [ufwEntries]struct {
-		typ    uint16
-		name   string
-		masked bool
-	}{
-		{0, "flash.bin", false},
-		{2, "info.log", false},
-		{52, "isd_config.ini", true},
-		{100, "ota.bin", false},
-		{251, "script.ver", true},
-		{161, "blimit.bin", true},
-		{255, "tail.bin", false},
-	}
-	b := bytes.Repeat([]byte{0xff}, 1024)
-	seed := ufwTailSeed(parts[ufwEntries-1][:32])
-
-	for i, file := range files {
-		body := parts[i]
-		off := uint32(len(b))
-		block := bytes.Repeat([]byte{0xff}, (len(body)+31)&^31)
-		copy(block, body)
-
-		row := make([]byte, ufwEntrySize)
-		le.PutUint16(row, file.typ)
-		le.PutUint16(row[2:], uint16(i))
-		le.PutUint16(row[4:], UFWCRC(body))
-		le.PutUint32(row[8:], off)
-		le.PutUint32(row[12:], uint32(len(body)))
-		le.PutUint32(row[16:], uint32(len(block)))
-		copy(row[64:], file.name)
-
-		if file.masked {
-			le.PutUint32(row[24:], uint32(len(block)))
-			block = UFWRegion(block, seed, off)
-		}
-
-		copy(b[ufwHeaderSize+i*ufwEntrySize:], ufwDecode(row))
-		b = append(b, block...)
-	}
-
-	h := make([]byte, ufwHeaderSize)
-	le.PutUint32(h[4:], uint32(len(b)))
-	le.PutUint16(h[8:], ufwEntries)
-	copy(h[10:16], []byte{4, 0, 0, 2, 0, 0}) // Same in the 3518 and 3605 headers.
-	copy(h[16:], "AC695X")
-	copy(b, ufwDecode(h))
-	sealUFWHeader(b)
-
-	return b
-}
-
-// Read file bodies only after parseUFW has checked all ranges and CRCs.
 func checkUFWRebuild(t *testing.T, b []byte) {
 	t.Helper()
 
-	seed := ufwTailSeed(b[len(b)-64:])
-
-	var parts [ufwEntries][]byte
-	for i := range parts {
-		start := ufwHeaderSize + i*ufwEntrySize
-		row := ufwDecode(b[start : start+ufwEntrySize])
-		off, size := le.Uint32(row[8:]), le.Uint32(row[12:])
-		parts[i] = b[off : off+size]
-
-		if le.Uint32(row[24:]) != 0 {
-			parts[i] = UFWRegion(parts[i], seed, off)
-		}
+	parts, err := parseUFW(b)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	rebuilt := buildTestUFW(parts)
-	if !bytes.Equal(rebuilt, b) {
+	if !bytes.Equal(buildUFW(*parts), b) {
 		t.Fatal("rebuilding the UFW from its seven file bodies changed the container")
 	}
 }
