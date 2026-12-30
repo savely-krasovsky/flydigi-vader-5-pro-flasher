@@ -24,16 +24,7 @@ func editUFWEntry(b []byte, i int, edit func([]byte)) {
 
 func ufwFixture() []byte {
 	// Deliberately nonbootable synthetic data; not a redistribution of firmware.
-	types := [...]uint16{0, 2, 52, 100, 251, 161, 255}
-	names := [...]string{"flash.bin", "info.log", "isd_config.ini", "ota.bin", "script.ver", "blimit.bin", "tail.bin"}
-	b := make([]byte, 1024+SIFlashSize+4*16+64)
-	h := make([]byte, ufwHeaderSize)
-	le.PutUint32(h[4:], uint32(len(b)))
-	le.PutUint16(h[8:], ufwEntries)
-	copy(h[16:], "AC695X")
-	copy(b, ufwDecode(h))
-
-	flash := b[1024 : 1024+SIFlashSize]
+	flash := make([]byte, SIFlashSize)
 	fh := make([]byte, 32)
 	le.PutUint32(fh[8:], 520192)
 	copy(flash, ufwDecode(fh))
@@ -43,54 +34,102 @@ func ufwFixture() []byte {
 	le.PutUint16(fh, UFWCRC(fh[2:]))
 	copy(flash[:2], ufwDecode(fh[:2]))
 
-	tail := b[len(b)-64:]
+	tail := make([]byte, 64)
+	copy(tail, "test descriptor")
 	le.PutUint16(tail[32:], UFWCRC(tail[:32]))
-	seed := ufwTailSeed(tail[:32])
 
-	off := 1024
+	return buildTestUFW([ufwEntries][]byte{
+		flash, nil, []byte("test config"), make([]byte, 65), []byte("test script"), make([]byte, 144), tail,
+	})
+}
 
-	for i, typ := range types {
-		n := 16
+// Only rebuild the envelope. The flash image, blimit and tail are inputs,
+// just like the other file bodies. No header, table or padding is reused.
+func buildTestUFW(parts [ufwEntries][]byte) []byte {
+	files := [ufwEntries]struct {
+		typ    uint16
+		name   string
+		masked bool
+	}{
+		{0, "flash.bin", false},
+		{2, "info.log", false},
+		{52, "isd_config.ini", true},
+		{100, "ota.bin", false},
+		{251, "script.ver", true},
+		{161, "blimit.bin", true},
+		{255, "tail.bin", false},
+	}
+	b := bytes.Repeat([]byte{0xff}, 1024)
+	seed := ufwTailSeed(parts[ufwEntries-1][:32])
 
-		switch i {
-		case 0:
-			n = SIFlashSize
-		case 1:
-			n = 0
-		case 6:
-			n = 64
-		}
+	for i, file := range files {
+		body := parts[i]
+		off := uint32(len(b))
+		block := bytes.Repeat([]byte{0xff}, (len(body)+31)&^31)
+		copy(block, body)
 
 		row := make([]byte, ufwEntrySize)
-		le.PutUint16(row, typ)
+		le.PutUint16(row, file.typ)
 		le.PutUint16(row[2:], uint16(i))
-		le.PutUint16(row[4:], UFWCRC(b[off:off+n]))
-		le.PutUint32(row[8:], uint32(off))
-		le.PutUint32(row[12:], uint32(n))
-		le.PutUint32(row[16:], uint32(n))
+		le.PutUint16(row[4:], UFWCRC(body))
+		le.PutUint32(row[8:], off)
+		le.PutUint32(row[12:], uint32(len(body)))
+		le.PutUint32(row[16:], uint32(len(block)))
+		copy(row[64:], file.name)
 
-		if i == 2 || i == 4 || i == 5 {
-			le.PutUint32(row[24:], uint32(n))
-			copy(b[off:off+n], UFWRegion(b[off:off+n], seed, uint32(off)))
+		if file.masked {
+			le.PutUint32(row[24:], uint32(len(block)))
+			block = UFWRegion(block, seed, off)
 		}
 
-		copy(row[64:], names[i])
 		copy(b[ufwHeaderSize+i*ufwEntrySize:], ufwDecode(row))
-
-		off += n
+		b = append(b, block...)
 	}
 
+	h := make([]byte, ufwHeaderSize)
+	le.PutUint32(h[4:], uint32(len(b)))
+	le.PutUint16(h[8:], ufwEntries)
+	copy(h[10:16], []byte{4, 0, 0, 2, 0, 0}) // Same in the 3518 and 3605 headers.
+	copy(h[16:], "AC695X")
+	copy(b, ufwDecode(h))
 	sealUFWHeader(b)
 
 	return b
 }
 
+// Read file bodies only after parseUFW has checked all ranges and CRCs.
+func checkUFWRebuild(t *testing.T, b []byte) {
+	t.Helper()
+
+	seed := ufwTailSeed(b[len(b)-64:])
+
+	var parts [ufwEntries][]byte
+	for i := range parts {
+		start := ufwHeaderSize + i*ufwEntrySize
+		row := ufwDecode(b[start : start+ufwEntrySize])
+		off, size := le.Uint32(row[8:]), le.Uint32(row[12:])
+		parts[i] = b[off : off+size]
+
+		if le.Uint32(row[24:]) != 0 {
+			parts[i] = UFWRegion(parts[i], seed, off)
+		}
+	}
+
+	rebuilt := buildTestUFW(parts)
+	if !bytes.Equal(rebuilt, b) {
+		t.Fatal("rebuilding the UFW from its seven file bodies changed the container")
+	}
+}
+
 func TestUFWStructure(t *testing.T) {
-	if _, err := parseUFW(ufwFixture()); err != nil {
+	fixture := ufwFixture()
+	if _, err := parseUFW(fixture); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := Parse(ufwFixture()); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+	checkUFWRebuild(t, fixture)
+
+	if _, err := Parse(fixture); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("unverified image accepted: %v", err)
 	}
 
@@ -121,9 +160,8 @@ func TestUFWStructure(t *testing.T) {
 		})
 	}
 
-	b := ufwFixture()
-	for _, n := range []int{0, 63, 64, 623, 1024, len(b) - 1} {
-		if _, err := parseUFW(b[:n]); err == nil {
+	for _, n := range []int{0, 63, 64, 623, 1024, len(fixture) - 1} {
+		if _, err := parseUFW(fixture[:n]); err == nil {
 			t.Fatalf("truncated UFW of length %d accepted", n)
 		}
 	}
@@ -151,6 +189,8 @@ func TestFactorySI(t *testing.T) {
 			if img.Target != SI || SIVersion(img) != tc.want {
 				t.Fatal("wrong SI target or version")
 			}
+
+			checkUFWRebuild(t, img.Data)
 
 			// A mutation in scrambled metadata must fail its CRC and the
 			// whole-container SHA-256 allowlist.
