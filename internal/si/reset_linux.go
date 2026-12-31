@@ -54,7 +54,7 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		c := loaderCDB(0xfc0c, 1, 0, nil)
 		h, err := sgExchange(fd, false, c[:], r)
 
-		fmt.Println("Requested the public BR23 loader to run its existing app; no flash write. Verify USB re-enumeration and version.")
+		fmt.Fprintln(messages, "Requested the public BR23 loader to run its existing app; no flash write. Verify USB re-enumeration and version.")
 
 		if err != nil || h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 {
 			return fmt.Errorf("reset response interrupted: %v, status %d host %d driver %d; do not retry before checking USB", err, h.status, h.hostStatus, h.driverStatus)

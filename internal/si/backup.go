@@ -65,7 +65,7 @@ func waitBackupReturn(ctx context.Context, before device.Attachment, old device.
 					}
 
 					if err = verifyBackupReturn(before, a, old, id); err == nil {
-						fmt.Printf("Original controller returned at %s: Main %s, SI %s, RF %s, CRC %08x unchanged.\n", a.Location, firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version), id.CRC)
+						fmt.Fprintf(messages, "Original controller returned at %s: Main %s, SI %s, RF %s, CRC %08x unchanged.\n", a.Location, firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version), id.CRC)
 						return nil
 					}
 				}
@@ -285,7 +285,7 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 			return errors.New("current Main 7.2.2.8 entry was validated on the custom preview only; re-run with --current-main only for that known combination")
 		}
 
-		fmt.Println("Current GPA6 backup entry: exact frame tested on custom Main 7.2.2.8 under Linux; Main active binary cannot be identified by reported version alone. Windows hardware and factory Main entry not yet validated.")
+		fmt.Fprintln(messages, "Current GPA6 backup entry: exact frame tested on custom Main 7.2.2.8 under Linux; Main active binary cannot be identified by reported version alone. Windows hardware and factory Main entry not yet validated.")
 	}
 
 	now, err := ops.discover()
@@ -297,7 +297,7 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 		return err
 	}
 
-	fmt.Printf("Verified original wired F5 at %s; entering BR23 for READ-ONLY backup. No flash erase or program.\n", a.Location)
+	fmt.Fprintf(messages, "Verified original wired F5 at %s; entering BR23 for READ-ONLY backup. No flash erase or program.\n", a.Location)
 
 	if err = ops.enter(ctx, s, id); err != nil {
 		return fmt.Errorf("SI entry failed; no flash erase/program attempted; inspect the original port before recovery, do not retry blindly: %w", err)
@@ -328,14 +328,14 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 		return fmt.Errorf("SI backup failed to save; no flash write or automatic reset; inspect verified loader at original port: %w", err)
 	}
 
-	fmt.Printf("Two complete SI reads matched in %s.\n", time.Since(readStart).Round(time.Millisecond))
-	fmt.Printf("Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
+	fmt.Fprintf(messages, "Two complete SI reads matched in %s.\n", time.Since(readStart).Round(time.Millisecond))
+	fmt.Fprintf(messages, "Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
 
 	payload := fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize]))
 	if verifiedSourceFlash(before, id.SI) {
-		fmt.Printf("Factory SI %s payload+marker verified: %s.\n", firmware.FormatVersion(id.SI), payload)
+		fmt.Fprintf(messages, "Factory SI %s payload+marker verified: %s.\n", firmware.FormatVersion(id.SI), payload)
 	} else {
-		fmt.Printf("Unknown/non-factory SI payload for reported %s: %s. Backup only; native source restrictions unchanged.\n", firmware.FormatVersion(id.SI), payload)
+		fmt.Fprintf(messages, "Unknown/non-factory SI payload for reported %s: %s. Backup only; native source restrictions unchanged.\n", firmware.FormatVersion(id.SI), payload)
 	}
 
 	if err = ctx.Err(); err != nil {
@@ -346,7 +346,7 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 	// disconnect may interrupt the response; only the unchanged normal board
 	// proves success, and no retry is attempted.
 	if err = ops.reset(ctx, a.Location); err != nil {
-		fmt.Printf("SI backup reset response: %v; checking normal return without retry.\n", err)
+		fmt.Fprintf(messages, "SI backup reset response: %v; checking normal return without retry.\n", err)
 	}
 
 	if err = ops.wait(ctx, a, id); err != nil {

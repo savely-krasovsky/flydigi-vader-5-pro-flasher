@@ -279,7 +279,7 @@ func withLoaderLocked(ctx context.Context, location string, writeRAM bool, actio
 		return err
 	}
 
-	fmt.Printf("BR23 UBOOT1.00 at %s (%s), INQUIRY verified.\n", location, d.name)
+	fmt.Fprintf(messages, "BR23 UBOOT1.00 at %s (%s), INQUIRY verified.\n", location, d.name)
 
 	if action != nil {
 		return action(fd, check)

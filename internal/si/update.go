@@ -70,7 +70,7 @@ func waitNormal(ctx context.Context, before device.Attachment, old device.Identi
 					}
 
 					if err = verifyReturn(before, a, old, id, target); err == nil {
-						fmt.Printf("Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
+						fmt.Fprintf(messages, "Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 						return nil
 					}
 				}
@@ -193,7 +193,7 @@ func Update(ctx context.Context, o UpdateOptions) error {
 		return errors.New("USB attachment changed before mode switch")
 	}
 
-	fmt.Println("Verified original wired F5 and source versions. Switching to BR23 for backup and review; no flash write yet.")
+	fmt.Fprintln(messages, "Verified original wired F5 and source versions. Switching to BR23 for backup and review; no flash write yet.")
 
 	if err := enterBR23(ctx, s); err != nil {
 		return err
@@ -216,7 +216,7 @@ func Update(ctx context.Context, o UpdateOptions) error {
 	// RUN_APP may disconnect USB before acknowledgement. Do not retry:
 	// only the same board with the verified target SI version proves success.
 	if err := resetLoaderLocked(ctx, a.Location); err != nil {
-		fmt.Printf("SI reset response: %v\n", err)
+		fmt.Fprintf(messages, "SI reset response: %v\n", err)
 	}
 
 	if sameStockRestore {
@@ -247,26 +247,26 @@ func recoverRefusal(
 	}
 
 	if errors.Is(failure, errAlreadyFactory) {
-		fmt.Println("SI already exact factory stock; requesting one guarded restart without erase/program.")
+		fmt.Fprintln(messages, "SI already exact factory stock; requesting one guarded restart without erase/program.")
 	} else {
-		fmt.Println("SI update refused before erase/program. Requesting one guarded restart; no flash write.")
+		fmt.Fprintln(messages, "SI update refused before erase/program. Requesting one guarded restart; no flash write.")
 	}
 
 	if err := reset(ctx, a.Location); err != nil {
-		fmt.Printf("SI refusal reset response: %v; checking unchanged controller without retry.\n", err)
+		fmt.Fprintf(messages, "SI refusal reset response: %v; checking unchanged controller without retry.\n", err)
 	}
 
 	if err := wait(ctx, a, id); err != nil {
-		fmt.Printf("SI_PREWRITE_RETURN_UNVERIFIED backup_saved=%t\n", refusal.backupSaved)
+		fmt.Fprintf(messages, "SI_PREWRITE_RETURN_UNVERIFIED backup_saved=%t\n", refusal.backupSaved)
 		return fmt.Errorf("%v; no flash erase/program; normal return could not be verified; do not retry automatically: %w", failure, err)
 	}
 
 	if errors.Is(failure, errAlreadyFactory) {
-		fmt.Println("SI_NOOP_RETURN_VERIFIED backup_saved=true")
+		fmt.Fprintln(messages, "SI_NOOP_RETURN_VERIFIED backup_saved=true")
 		return nil
 	}
 
-	fmt.Printf("SI_PREWRITE_RETURN_VERIFIED backup_saved=%t\n", refusal.backupSaved)
+	fmt.Fprintf(messages, "SI_PREWRITE_RETURN_VERIFIED backup_saved=%t\n", refusal.backupSaved)
 
 	return fmt.Errorf("%w; original controller returned unchanged (same port, board, Main/SI/RF versions and CRC); no flash erase/program", failure)
 }

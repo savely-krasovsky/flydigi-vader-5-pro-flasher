@@ -404,7 +404,7 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 
 	defer windows.CloseHandle(h)
 
-	fmt.Printf("Verified BR23 UBOOT1.00 at %s (Windows).\n", location)
+	fmt.Fprintf(messages, "Verified BR23 UBOOT1.00 at %s (Windows).\n", location)
 
 	return action(h, check)
 }
@@ -467,7 +467,7 @@ func ProbeRAM(ctx context.Context, location string) error {
 			return err
 		}
 
-		fmt.Println("Verified volatile BR23 RAM read/write/readback and restoration.")
+		fmt.Fprintln(messages, "Verified volatile BR23 RAM read/write/readback and restoration.")
 
 		return nil
 	})
@@ -520,7 +520,7 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 
 		c = loaderCDB(0xfc0c, 1, 0, nil)
 
-		fmt.Println("Requesting public BR23 loader restart. Verify controller identity after USB re-enumeration.")
+		fmt.Fprintln(messages, "Requesting public BR23 loader restart. Verify controller identity after USB re-enumeration.")
 
 		return diskTransfer(h, false, c[:], r, true)
 	})

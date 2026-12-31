@@ -78,7 +78,7 @@ func readOnlyRetry(ctx context.Context, read func() ([]byte, error), retryable f
 		return nil, fmt.Errorf("SI read failed (%v), same running loader could not be reverified: %w", firstErr, err)
 	}
 
-	fmt.Println("Transient read-only SI storage error; retrying one complete read transaction on the same verified loader (no writes).")
+	fmt.Fprintln(messages, "Transient read-only SI storage error; retrying one complete read transaction on the same verified loader (no writes).")
 
 	b, err := read()
 	if err != nil {

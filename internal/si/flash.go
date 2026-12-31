@@ -85,7 +85,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			return fmt.Errorf("pre-write SI read failed; no erase/program, automatic reset not attempted: %w", err)
 		}
 
-		fmt.Printf("Two %d-byte SI reads match, SHA-256 %x.\n", len(before), sha256.Sum256(before))
+		fmt.Fprintf(messages, "Two %d-byte SI reads match, SHA-256 %x.\n", len(before), sha256.Sum256(before))
 
 		if err := ctx.Err(); err != nil {
 			return err
@@ -102,7 +102,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			return checkedRefusal(ctx, check, fmt.Errorf("private SI backup could not be saved and verified: %w", err), false)
 		}
 
-		fmt.Printf("Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
+		fmt.Fprintf(messages, "Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
 
 		if sameStockRestore && verifiedSourceFlash(before, versionSource) {
 			return checkedRefusal(ctx, check, errAlreadyFactory, true)
@@ -117,11 +117,11 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 				return checkedRefusal(ctx, check, fmt.Errorf("unrecognized SI source, compatibility rejected: %w; no writes", err), true)
 			}
 
-			fmt.Println("Compatible SI 3.6.0.5 lighting-only source validated against exact factory reference; original code/layout/marker unchanged.")
+			fmt.Fprintln(messages, "Compatible SI 3.6.0.5 lighting-only source validated against exact factory reference; original code/layout/marker unchanged.")
 		}
 
-		fmt.Printf("Verified source SI %s (exact factory including a known marker variant, or explicitly validated lighting-only), full backup saved and read back.\n", firmware.FormatVersion(versionSource))
-		fmt.Printf("Will program exactly %d bytes from verified SI %s; %d bytes beyond that range will not be written.\n", firmware.SIFlashSize, firmware.FormatVersion(versionTarget), physicalFlashSize-firmware.SIFlashSize)
+		fmt.Fprintf(messages, "Verified source SI %s (exact factory including a known marker variant, or explicitly validated lighting-only), full backup saved and read back.\n", firmware.FormatVersion(versionSource))
+		fmt.Fprintf(messages, "Will program exactly %d bytes from verified SI %s; %d bytes beyond that range will not be written.\n", firmware.SIFlashSize, firmware.FormatVersion(versionTarget), physicalFlashSize-firmware.SIFlashSize)
 
 		if err := j.confirm(j.target); err != nil {
 			return checkedRefusal(ctx, check, err, true)
@@ -139,7 +139,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			return fmt.Errorf("post-confirmation SI recheck failed; no flash erase/program, automatic reset not attempted: %w", err)
 		}
 
-		fmt.Println("Reconfirmed unchanged original SI bytes, loader and attachment after approval; proceeding with previously approved exact stock target.")
+		fmt.Fprintln(messages, "Reconfirmed unchanged original SI bytes, loader and attachment after approval; proceeding with previously approved exact stock target.")
 
 		if err := check(); err != nil {
 			return err
@@ -149,7 +149,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			return err
 		}
 
-		fmt.Println("Starting native Go SI update; do not disconnect or interrupt.")
+		fmt.Fprintln(messages, "Starting native Go SI update; do not disconnect or interrupt.")
 		enable(true)
 
 		err = executePlan(ctx, xfer, before, j.payload)
@@ -169,7 +169,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			return fmt.Errorf("program finished but postflight verification failed; keep power connected, do not retry writes or reset: %w", err)
 		}
 
-		fmt.Printf("Native SI %s written and verified byte-for-byte; preserved all bytes outside the stock firmware range. Restart and verify reported SI version.\n", firmware.FormatVersion(versionTarget))
+		fmt.Fprintf(messages, "Native SI %s written and verified byte-for-byte; preserved all bytes outside the stock firmware range. Restart and verify reported SI version.\n", firmware.FormatVersion(versionTarget))
 
 		return nil
 	})

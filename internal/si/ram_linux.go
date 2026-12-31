@@ -52,7 +52,7 @@ func ProbeRAM(ctx context.Context, location string) error {
 			return err
 		}
 
-		fmt.Println("Verified native Go BR23 volatile RAM read, write, readback and original-byte restoration. No DLL, jump or flash access.")
+		fmt.Fprintln(messages, "Verified native Go BR23 volatile RAM read, write, readback and original-byte restoration. No DLL, jump or flash access.")
 
 		return nil
 	})

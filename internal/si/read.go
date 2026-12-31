@@ -117,7 +117,7 @@ func prepareLoader(ctx context.Context, loader []byte, xfer exchange) error {
 		return err
 	}
 
-	fmt.Println("Verified public BR23 RAM loader readback, NOR identity and buffer.")
+	fmt.Fprintln(messages, "Verified public BR23 RAM loader readback, NOR identity and buffer.")
 
 	return nil
 }
@@ -296,7 +296,7 @@ func compareFlash(
 			}
 
 			if (off+len(page))%(64*1024) == 0 {
-				fmt.Printf("%s: %d / %d KiB.\n", c.progress, (off+len(page))/1024, len(before)/1024)
+				fmt.Fprintf(messages, "%s: %d / %d KiB.\n", c.progress, (off+len(page))/1024, len(before)/1024)
 			}
 		}
 
@@ -335,7 +335,7 @@ func readFlash(ctx context.Context, xfer exchange) ([]byte, error) {
 		return nil, errors.New("two full SI reads differ")
 	}
 
-	fmt.Printf("Two %d-byte SI reads match, SHA-256 %x.\n", len(first), sha256.Sum256(first))
+	fmt.Fprintf(messages, "Two %d-byte SI reads match, SHA-256 %x.\n", len(first), sha256.Sum256(first))
 
 	return first, nil
 }
@@ -352,7 +352,7 @@ func readFlashCanary(ctx context.Context, xfer exchange) ([]byte, error) {
 			}
 
 			if (i+256)%(64*1024) == 0 {
-				fmt.Printf("SI backup pass %d: %d / %d KiB read.\n", map[bool]int{true: 1, false: 2}[canary == 0xa5], (i+256)/1024, len(data)/1024)
+				fmt.Fprintf(messages, "SI backup pass %d: %d / %d KiB read.\n", map[bool]int{true: 1, false: 2}[canary == 0xa5], (i+256)/1024, len(data)/1024)
 			}
 		}
 

@@ -85,7 +85,7 @@ func verifyWrittenWith(ctx context.Context, location string, expected []byte, ac
 		return fmt.Errorf("post-write verification not established; no flash mutation or reset issued by verification; keep power connected, do not retry writes: %w", err)
 	}
 
-	fmt.Printf("SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; exact factory target and unchanged prior tail. No RAM reload, erase/program or reset performed. Verify original normal board after separately authorized guarded restart.\n", len(expected), sha256.Sum256(expected))
+	fmt.Fprintf(messages, "SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; exact factory target and unchanged prior tail. No RAM reload, erase/program or reset performed. Verify original normal board after separately authorized guarded restart.\n", len(expected), sha256.Sum256(expected))
 
 	return nil
 }
