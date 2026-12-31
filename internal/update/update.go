@@ -94,7 +94,7 @@ func (u *updater) commit(ctx context.Context, s *device.Session, first device.Id
 	fmt.Fprintln(u.out, "Starting OTA. Do not disconnect the device.")
 
 	if img.Target == firmware.Main {
-		err = u.programMain(ctx, s, w, img, device.LegacyMain(id.Main))
+		err = u.programMain(ctx, s, w, img, device.LegacyMain(id.Main), id.Main == 0x7154 && id.SI == 0x3605 && id.Version == 0x1048)
 	} else {
 		err = s.Program(ctx, img, u.out, device.LegacyMain(id.Main))
 	}

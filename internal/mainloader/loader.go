@@ -3,10 +3,12 @@ package mainloader
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"time"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
@@ -74,6 +76,31 @@ func getFeature(l Loader, id byte, size int) ([]byte, error) {
 // Stage fills the spare slot and compares it with the image. The loader does
 // not report erase and write errors, so only the readback can detect them.
 func Stage(ctx context.Context, l Loader, img *firmware.Image, log io.Writer) error {
+	// Diagnostic-only wrapper; other platforms, activation and restart retain
+	// the identical original sequence. No retries or cursor changes on failure.
+	if runtime.GOOS == "windows" {
+		l = &stageDiagnosticLoader{Loader: l, ctx: ctx, log: log, started: time.Now()}
+	}
+
+	return stage(ctx, l, img, log)
+}
+
+// StageLegacy7154Preview5 is a separately scoped experimental Windows path.
+// Only the exact published Preview 5 Main can use it. The caller has verified
+// source Main 7.1.5.4, SI 3.6.0.5 and RF 1.0.4.8 before entering the loader.
+// Other platforms or images retain the ordinary diagnostic-only path.
+func StageLegacy7154Preview5(ctx context.Context, l Loader, img *firmware.Image, log io.Writer) error {
+	const targetSHA = "335c14759d8fbdb09195fa5b933f5a0a32dff671126f956eba1cbe18f4ea8443"
+	if runtime.GOOS != "windows" || img == nil || img.Target != firmware.Main || fmt.Sprintf("%x", sha256.Sum256(img.Data)) != targetSHA || img.Digest != sha256.Sum256(img.Data) {
+		return Stage(ctx, l, img, log)
+	}
+
+	fmt.Fprintln(log, "Experimental Main recovery: exact 7154 source identity and Preview 5 target; at most 2 retries per packet, 32 total; guarded cursor checks; at most 2 read-only cursor retries per failed probe, 16 total; full readback unchanged.")
+
+	return stage(ctx, &stageDiagnosticLoader{Loader: l, ctx: ctx, log: log, started: time.Now(), allowRecovery: true}, img, log)
+}
+
+func stage(ctx context.Context, l Loader, img *firmware.Image, log io.Writer) error {
 	rewind := make([]byte, 9)
 	rewind[0] = 1
 

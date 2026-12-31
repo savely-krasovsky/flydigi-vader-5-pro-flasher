@@ -277,7 +277,7 @@ func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
 
 				u := updater{out: &log}
 
-				err := u.programMain(t.Context(), s, w, img, tc.legacy)
+				err := u.programMain(t.Context(), s, w, img, tc.legacy, false)
 				if (tc.ok && err != nil) || (!tc.ok && (err == nil || !strings.Contains(err.Error(), tc.mention))) {
 					t.Fatalf("%v, log %s", err, log.String())
 				}

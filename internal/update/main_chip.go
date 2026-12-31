@@ -13,7 +13,7 @@ import (
 // errNotActivated marks failures before the new image was marked as valid.
 var errNotActivated = errors.New("the new Main image was not activated")
 
-func (u *updater) programMain(ctx context.Context, s *device.Session, w mainloader.Waiter, img *firmware.Image, legacy bool) error {
+func (u *updater) programMain(ctx context.Context, s *device.Session, w mainloader.Waiter, img *firmware.Image, legacy bool, allowLegacyRecovery bool) error {
 	ctx, cancel := context.WithTimeout(ctx, mainloader.Timeout)
 	defer cancel()
 
@@ -37,7 +37,12 @@ func (u *updater) programMain(ctx context.Context, s *device.Session, w mainload
 
 	fmt.Fprintln(u.out, "Main loader found. Writing the spare slot.")
 
-	if err := mainloader.Stage(ctx, l, img, u.out); err != nil {
+	stage := mainloader.Stage
+	if allowLegacyRecovery {
+		stage = mainloader.StageLegacy7154Preview5
+	}
+
+	if err := stage(ctx, l, img, u.out); err != nil {
 		return fmt.Errorf("%w: %w", errNotActivated, err)
 	}
 
