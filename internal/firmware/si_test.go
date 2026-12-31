@@ -107,6 +107,37 @@ func TestSIComponentsRequireFactoryImage(t *testing.T) {
 	}
 }
 
+// Exercise both SDFILE layouts on CI without distributing a factory image.
+func TestSIFlashLayout(t *testing.T) {
+	boot := bytes.Repeat([]byte{0x11}, 0x3000)
+	cfg := bytes.Repeat([]byte{0x22}, 880)
+
+	for _, size := range []int{217756, 217948} {
+		app := bytes.Repeat([]byte{0x33}, size)
+		flash := buildSIFlash(boot, app, cfg)
+		end := len(boot) + 192 + size + len(cfg)
+
+		if len(flash) != SIFlashSize || !bytes.HasPrefix(flash, boot) ||
+			!bytes.Equal(flash[end:], bytes.Repeat([]byte{0xff}, SIFlashSize-end)) {
+			t.Fatalf("app size %d: wrong boot or padding", size)
+		}
+
+		area := UFWRegion(flash[len(boot):end], 0x5f0f, 0)
+		for off := 0; off < 192; off += 32 {
+			if le.Uint16(area[off:]) != UFWCRC(area[off+2:off+32]) {
+				t.Fatalf("app size %d: bad directory record at %d", size, off)
+			}
+		}
+
+		if int(le.Uint32(area[8:])) != len(area) || le.Uint16(area[2:]) != UFWCRC(area[32:]) ||
+			le.Uint32(area[36:]) != 192 || int(le.Uint32(area[40:])) != size ||
+			int(le.Uint32(area[68:])) != 192+size || int(le.Uint32(area[72:])) != len(cfg) ||
+			!bytes.Equal(area[192:192+size], app) || !bytes.Equal(area[192+size:], cfg) {
+			t.Fatalf("app size %d: incorrect SDFILE layout", size)
+		}
+	}
+}
+
 func checkAppRebuild(t *testing.T, img *Image) {
 	t.Helper()
 
