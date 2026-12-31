@@ -10,8 +10,8 @@ It writes factory and custom images from a file. No firmware is included.
 
 > [!WARNING]
 > **A bad image or an interrupted update can brick the device, and there is no
-> easy way back.** Main updates were tested on a real controller on Windows and
-> Linux. Radio and receiver updates were only simulated. Use at your own risk.
+> easy way back.** Every update here (Main, SI, radio and receiver) was tested
+> on real devices, but mistakes are still possible. Use at your own risk.
 
 ## Quick start (Windows)
 

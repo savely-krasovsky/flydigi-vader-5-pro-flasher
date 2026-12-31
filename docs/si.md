@@ -10,16 +10,17 @@ works on Windows and Linux only. Flydigi's own software can update it too.
 - Factory SI 3.5.1.8 to 3.6.0.5 and back, with Main 7.1.5.4 and RF 1.0.4.8.
   The physical 3.5.1.8 source check also accepts one exact observed factory
   marker variant; its code and layout match the reference. All other unknown
-  markers remain refused. The new variant is tested offline only.
+  markers remain refused.
 - SI 3.5.1.7 → factory 3.6.0.5 only with the same Main/RF prerequisites.
   This source-only path recognizes one exact 233472-byte physical payload
   and marker from two matching full reads. Unknown 3.5.1.7 variants still
   fail before erase/program, after the backup. No source container or
-  downgrade to 3.5.1.7 is supported. Native update tested offline only.
+  downgrade to 3.5.1.7 is supported.
 - Nothing else: other versions and custom SI images are refused.
 
-The first implementation, in Vader5 Control 2.2.2, was used on real controllers on
-Windows and Linux. The version in this tool was only tested offline.
+SI updates were tested on real controllers, here and in the first implementation
+in Vader5 Control 2.2.2. Mistakes are still possible, so keep the backup the tool
+saves.
 
 ## You need
 
