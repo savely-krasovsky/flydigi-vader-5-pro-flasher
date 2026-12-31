@@ -66,7 +66,7 @@ func TestOpenReadSimulation(t *testing.T) {
 
 	blob, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	// Each page reads back as its own number.
@@ -115,17 +115,17 @@ func TestNativeReadStockPayload(t *testing.T) {
 
 	dump, err := os.ReadFile(dumpPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	img, err := firmware.Read(imagePath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	want, err := firmware.SIPayload(img)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if len(dump) != physicalFlashSize || len(want) != firmware.SIFlashSize {

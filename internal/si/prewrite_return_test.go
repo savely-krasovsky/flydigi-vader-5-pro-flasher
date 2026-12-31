@@ -82,27 +82,27 @@ func TestRefusalMockTransport(t *testing.T) {
 
 	blob, err := os.ReadFile(loaderPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	target, err := firmware.Read(targetPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	targetPayload, err := firmware.SIPayload(target)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	src, err := firmware.Read(sourcePath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	payload, err := firmware.SIPayload(src)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	for _, tc := range []struct {
@@ -138,7 +138,7 @@ func TestRefusalMockTransport(t *testing.T) {
 
 			d, err := prepareBackupDestination(p)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("unexpected error: %v", err)
 			}
 			defer d.close()
 

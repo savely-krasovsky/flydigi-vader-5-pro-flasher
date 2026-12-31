@@ -47,22 +47,22 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 	if oldpath, newpath, dump := testkit.Stock(t, "si_chip_V3518.ufw"), testkit.Stock(t, "si_chip_V3605.ufw"), os.Getenv("VADER5_NATIVE_SI_3518"); dump != "" {
 		old, err := firmware.Read(oldpath)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 
 		newimg, err := firmware.Read(newpath)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 
 		source, err = os.ReadFile(dump)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 
 		o, err := firmware.SIPayload(old)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 
 		if len(source) != physicalFlashSize || !bytes.Equal(source[:firmware.SIFlashSize], o) {
@@ -71,7 +71,7 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 
 		target, err = firmware.SIPayload(newimg)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 
 		if os.Getenv("VADER5_TEST_SI_REVERSE") == "1" {

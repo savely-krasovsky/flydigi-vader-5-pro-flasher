@@ -19,12 +19,12 @@ func compatTestPayload(t *testing.T) ([]byte, []byte) {
 
 	im, err := firmware.Read(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	ref, err := firmware.SIPayload(im)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	full := bytes.Repeat([]byte{0xff}, physicalFlashSize)
@@ -47,7 +47,7 @@ func compatEncode(full, area []byte) {
 func TestFactoryAppArea3605(t *testing.T) {
 	_, stock := compatTestPayload(t)
 	if err := validateArea3605(area3605(stock)); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -86,7 +86,11 @@ func TestCompatibleLighting(t *testing.T) {
 		name   string
 		change func([]byte)
 	}{
-		{"bad boot", func(b []byte) { b[0] ^= 1 }}, {"bad marker", func(b []byte) { b[firmware.SIFlashSize-1] ^= 1 }}, {"outside declared code", func(b []byte) { b[firmware.SIFlashSize+17] = 0 }}, {"bad crc", func(b []byte) { b[areaBase3605] ^= 1 }}, {"corrupt palette", func(b []byte) { b[areaBase3605+appOffset3605+205659] ^= 1 }},
+		{"bad boot", func(b []byte) { b[0] ^= 1 }},
+		{"bad marker", func(b []byte) { b[firmware.SIFlashSize-1] ^= 1 }},
+		{"outside declared code", func(b []byte) { b[firmware.SIFlashSize+17] = 0 }},
+		{"bad crc", func(b []byte) { b[areaBase3605] ^= 1 }},
+		{"corrupt palette", func(b []byte) { b[areaBase3605+appOffset3605+205659] ^= 1 }},
 		{"arbitrary code with valid CRC", func(b []byte) { a := area3605(b); a[appOffset3605+10] ^= 1; compatEncode(b, a) }},
 		{"startup black pixel with valid CRC", func(b []byte) { a := area3605(b); a[appOffset3605+0x320c1+20] ^= 1; compatEncode(b, a) }},
 		{"cfg change with valid CRC", func(b []byte) {
@@ -151,17 +155,17 @@ func runCompatibleMock(t *testing.T, same bool) {
 
 	blob, err := os.ReadFile(lp)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	target, err := firmware.Read(tp)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	want, err := firmware.SIPayload(target)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	a := area3605(full)
@@ -179,7 +183,7 @@ func runCompatibleMock(t *testing.T, same bool) {
 
 		full, err = os.ReadFile(os.Getenv("VADER5_SI_COMPAT_LOCAL"))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 	}
 
@@ -188,7 +192,11 @@ func runCompatibleMock(t *testing.T, same bool) {
 		allow, fail, success, noop bool
 	}
 
-	cases := []testCase{{"implicit refused", false, false, false, false}, {"compatible accepted", true, false, true, false}, {"transport fails after mutation", true, true, false, false}}
+	cases := []testCase{
+		{"implicit refused", false, false, false, false},
+		{"compatible accepted", true, false, true, false},
+		{"transport fails after mutation", true, true, false, false},
+	}
 	if same {
 		cases = append(cases, testCase{"already stock no-op", true, false, false, true})
 	}
@@ -245,7 +253,18 @@ func runCompatibleMock(t *testing.T, same bool) {
 				id := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048}
 
 				resets, waits := 0, 0
-				if err = recoverRefusal(context.Background(), a, id, err, func(context.Context, string) error { resets++; return errors.New("mock reset timeout") }, func(context.Context, device.Attachment, device.Identity) error { waits++; return nil }); err != nil || resets != 1 || waits != 1 {
+
+				reset := func(context.Context, string) error {
+					resets++
+					return errors.New("mock reset timeout")
+				}
+				wait := func(context.Context, device.Attachment, device.Identity) error {
+					waits++
+					return nil
+				}
+
+				err = recoverRefusal(context.Background(), a, id, err, reset, wait)
+				if err != nil || resets != 1 || waits != 1 {
 					t.Fatal("no-op return not verified", err, resets, waits)
 				}
 			} else if !tc.allow {
@@ -274,10 +293,10 @@ func TestCompatibleLocalEvidence(t *testing.T) {
 
 	b, err := os.ReadFile(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if err = validateCompatibleLighting(b, ref); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

@@ -15,7 +15,7 @@ func TestPlanModel(t *testing.T) {
 
 	plan, err := buildPlanBytes(image)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if len(plan) != 234 {
@@ -46,7 +46,7 @@ func TestPlanModel(t *testing.T) {
 	}
 
 	if err := runPlan(t.Context(), plan, func() error { return nil }, run); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if !bytes.Equal(storage[:firmware.SIFlashSize], image) || !bytes.Equal(storage[firmware.SIFlashSize:], reserved) {

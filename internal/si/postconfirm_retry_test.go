@@ -127,12 +127,12 @@ func TestPostConfirmFullTransactionRetry(t *testing.T) {
 
 	target, err := firmware.Read(targetPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	want, err := firmware.SIPayload(target)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	blob := readFixtureBlob(t, loaderPath)
@@ -142,7 +142,13 @@ func TestPostConfirmFullTransactionRetry(t *testing.T) {
 		name                                    string
 		retryFails, mismatch, changedID, cancel bool
 		ok                                      bool
-	}{{name: "recoverable postconfirm error", ok: true}, {name: "second error", retryFails: true}, {name: "source changed", mismatch: true}, {name: "new NOR identity", changedID: true}, {name: "cancelled", cancel: true}} {
+	}{
+		{name: "recoverable postconfirm error", ok: true},
+		{name: "second error", retryFails: true},
+		{name: "source changed", mismatch: true},
+		{name: "new NOR identity", changedID: true},
+		{name: "cancelled", cancel: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -193,7 +199,7 @@ func TestPostConfirmFullTransactionRetry(t *testing.T) {
 				return nil
 			}, confirm: func(*firmware.Image) error { approved = true; return nil }}.run(ctx, "mock", access, func(err error) bool { return errors.Is(err, transient) })
 			if (err == nil) != tc.ok {
-				t.Fatal(err)
+				t.Fatalf("unexpected error: %v", err)
 			}
 
 			if tc.ok {
@@ -222,7 +228,7 @@ func getFixtureLoader(t *testing.T) string {
 func readFixtureBlob(t *testing.T, p string) []byte {
 	b, err := os.ReadFile(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	return b

@@ -30,19 +30,19 @@ func checkWrittenStock(t *testing.T, before []byte, path string) {
 
 	target, err := firmware.Read(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	hash := fmt.Sprintf("%x", sha256.Sum256(before))
 
 	want, err := expectedWrittenStock(target, before, hash)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	prefix, err := firmware.SIPayload(target)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if !bytes.Equal(want[:firmware.SIFlashSize], prefix) || !bytes.Equal(want[firmware.SIFlashSize:], before[firmware.SIFlashSize:]) {
@@ -75,7 +75,14 @@ func TestWrittenReadOnlyVerification(t *testing.T) {
 		transient, again, mismatch, wrongLoader, detach bool
 		ok                                              bool
 		reads                                           int
-	}{{name: "verified", ok: true, reads: 2048}, {name: "read retry", transient: true, ok: true, reads: 2049}, {name: "repeat failure", transient: true, again: true, reads: 2}, {name: "tail differs", mismatch: true, reads: 2048}, {name: "wrong loader", wrongLoader: true}, {name: "detach", transient: true, detach: true, reads: 1}} {
+	}{
+		{name: "verified", ok: true, reads: 2048},
+		{name: "read retry", transient: true, ok: true, reads: 2049},
+		{name: "repeat failure", transient: true, again: true, reads: 2},
+		{name: "tail differs", mismatch: true, reads: 2048},
+		{name: "wrong loader", wrongLoader: true},
+		{name: "detach", transient: true, detach: true, reads: 1},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newFakeLoader(t, expected)
 			l.ReadOnly = true

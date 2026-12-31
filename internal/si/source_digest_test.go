@@ -12,7 +12,7 @@ import (
 func TestSourceDigestFromFactory(t *testing.T) {
 	p := testkit.Stock(t, "si_chip_V3518.ufw")
 	if err := validateOptionalSource(p, 0x3518); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -24,17 +24,17 @@ func TestSourceDigestFromReadback(t *testing.T) {
 
 	im, err := firmware.Read(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	b, err := firmware.SIPayload(im)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	d, err := os.ReadFile(dump)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if len(d) != physicalFlashSize || !bytes.Equal(b, d[:firmware.SIFlashSize]) {
@@ -60,7 +60,7 @@ func TestSourceDigestFromReadback(t *testing.T) {
 
 func TestOptionalSourceValidation(t *testing.T) {
 	if err := validateOptionalSource("", 0x3518); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if verifiedSourceFlash(nil, 0x3518) || verifiedSourceFlash(make([]byte, physicalFlashSize), 0x3605) {
@@ -73,12 +73,12 @@ func TestReverseStockDigest(t *testing.T) {
 
 	im, err := firmware.Read(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	b, err := firmware.SIPayload(im)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	d := make([]byte, physicalFlashSize)
@@ -89,7 +89,7 @@ func TestReverseStockDigest(t *testing.T) {
 	}
 
 	if err := validateOptionalSource(p, 0x3605); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if validateOptionalSource(p, 0x3518) == nil {

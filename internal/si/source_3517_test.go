@@ -32,7 +32,10 @@ func legacy3517Fixture(t *testing.T) []byte {
 }
 
 func Test3517SourceGuards(t *testing.T) {
-	if !verifiedSourceDigest(physicalSHA256V3517, 0x3517) || verifiedSourceDigest(physicalSHA256V3517, 0x3518) || verifiedSourceDigest(physicalSHA256V3518, 0x3517) || physicalHash(0x3517) != "" {
+	if !verifiedSourceDigest(physicalSHA256V3517, 0x3517) ||
+		verifiedSourceDigest(physicalSHA256V3517, 0x3518) ||
+		verifiedSourceDigest(physicalSHA256V3518, 0x3517) ||
+		physicalHash(0x3517) != "" {
 		t.Fatal("source-only digest separation")
 	}
 
@@ -47,7 +50,10 @@ func Test3517SourceGuards(t *testing.T) {
 	a := device.Attachment{Location: "mock", Kind: firmware.RF}
 
 	id := device.Identity{Main: 0x7154, SI: 0x3517, Version: 0x1048, UID: [13]byte{1, 2, 3}, CRC: 123}
-	if ValidateTransition(a, id, 0x3605, false) != nil || ValidateTransition(a, id, 0x3605, true) == nil || ValidateTransition(a, id, 0x3518, false) == nil || ValidateTransition(a, id, 0x3517, false) == nil {
+	if ValidateTransition(a, id, 0x3605, false) != nil ||
+		ValidateTransition(a, id, 0x3605, true) == nil ||
+		ValidateTransition(a, id, 0x3518, false) == nil ||
+		ValidateTransition(a, id, 0x3517, false) == nil {
 		t.Fatal("invalid 3517 transition gate")
 	}
 

@@ -16,7 +16,7 @@ import (
 func TestLoaderStartGuards(t *testing.T) {
 	blob, err := os.ReadFile(testkit.Stock(t, "br23loader.bin"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	const blocks = loaderSize / 512

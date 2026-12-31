@@ -54,12 +54,12 @@ func stock3518Payload(t *testing.T) []byte {
 
 	img, err := firmware.Read(getFixture3518(t))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	stock, err := firmware.SIPayload(img)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	return stock
@@ -75,7 +75,7 @@ func alternate3518Fixture(t *testing.T) []byte {
 
 	f, err := os.ReadFile(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if len(f) != physicalFlashSize || !verifiedSourceFlash(f, 0x3518) {
@@ -102,7 +102,7 @@ func alternate3518Fixture(t *testing.T) []byte {
 	}
 
 	if err := validateOptionalSource(getFixture3518(t), 0x3518); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	return legacyMockFlash(f)
@@ -152,12 +152,12 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 
 	target, err := firmware.Read(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	want, err := firmware.SIPayload(target)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	blob := readFixtureBlob(t, getFixtureLoader(t))

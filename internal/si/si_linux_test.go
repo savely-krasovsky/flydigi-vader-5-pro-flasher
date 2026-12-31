@@ -11,11 +11,11 @@ func writeAttr(t *testing.T, path, name, value string) {
 	t.Helper()
 
 	if err := os.MkdirAll(path, 0o700); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if err := os.WriteFile(filepath.Join(path, name), []byte(value+"\n"), 0o600); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -28,7 +28,7 @@ func makeSG(t *testing.T, root, port, sg string) string {
 	writeAttr(t, filepath.Join(root, sg), "dev", "21:0")
 
 	if err := os.Symlink(p, filepath.Join(root, sg, "device")); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	return p
@@ -87,7 +87,7 @@ func TestInquiry(t *testing.T) {
 	copy(b[16:32], "UBOOT1.00       ")
 
 	if err := checkInquiry(b, sgIOHeader{}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	for _, h := range []sgIOHeader{
