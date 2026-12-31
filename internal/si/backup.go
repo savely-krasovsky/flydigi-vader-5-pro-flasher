@@ -20,10 +20,11 @@ import (
 // GPA6 frame was independently physically tested on Main 7.2.2.8/SI 3.6.0.5
 // via the same isolated Linux port. The Windows transport is cross-tested only.
 func validateBackupIdentity(a device.Attachment, id device.Identity) error {
-	legacy := id.Main == 0x7154 && (physicalHash(id.SI) != "" || id.SI == 0x3517)
+	_, known := findVariant(id.SI)
+	legacy := id.Main == mainLegacy && known
 
-	current := id.Main == 0x7228 && id.SI == 0x3605
-	if a.Location == "" || a.Kind != firmware.RF || id.Version != 0x1048 || (!legacy && !current) {
+	current := id.Main == mainCurrent && id.SI == firmware.SI3605
+	if a.Location == "" || a.Kind != firmware.RF || id.Version != rfVersion || (!legacy && !current) {
 		return fmt.Errorf("SI backup requires wired F5 with RF 1.0.4.8, Main 7.1.5.4 with SI 3.5.1.7/3.5.1.8/3.6.0.5, or Main 7.2.2.8 with SI 3.6.0.5; got %s/%s/%s", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 	}
 
@@ -201,7 +202,7 @@ func backupEntryFrame(id device.Identity) ([]byte, error) {
 		return nil, err
 	}
 
-	if id.Main == 0x7154 {
+	if id.Main == mainLegacy {
 		return switchFrame(), nil
 	}
 	// GPA6 current frame places checksum at byte 31 of report payload.
@@ -279,7 +280,7 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 		return err
 	}
 
-	if id.Main == 0x7228 {
+	if id.Main == mainCurrent {
 		if !currentAllowed {
 			return errors.New("current Main 7.2.2.8 entry was validated on the custom preview only; re-run with --current-main only for that known combination")
 		}

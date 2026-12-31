@@ -331,7 +331,7 @@ func execute(ctx context.Context, o options) error {
 
 	fmt.Printf("\nSHA-256: %x\n", img.Digest)
 
-	if img.Target == firmware.SI && firmware.SIVersion(img) == 0x3605 {
+	if img.Target == firmware.SI && firmware.SIVersion(img) == firmware.SI3605 {
 		plan, err := si.BuildPlan(img)
 		if err != nil {
 			return err

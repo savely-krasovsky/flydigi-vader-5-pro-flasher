@@ -33,7 +33,7 @@ func CompatibleSourceReference(path string, versionSource uint16, allowed bool) 
 		return nil, nil
 	}
 
-	if versionSource != 0x3605 || path == "" {
+	if versionSource != firmware.SI3605 || path == "" {
 		return nil, errors.New("compatible lighting source requires exact stock SI 3.6.0.5 reference --source and stock 3.5.1.8 or stock 3.6.0.5 target")
 	}
 
@@ -47,7 +47,7 @@ func CompatibleSourceReference(path string, versionSource uint16, allowed bool) 
 		return nil, err
 	}
 
-	if !verifiedSourceFlash(append(bytes.Clone(ref), make([]byte, physicalFlashSize-firmware.SIFlashSize)...), 0x3605) {
+	if !verifiedSourceFlash(append(bytes.Clone(ref), make([]byte, physicalFlashSize-firmware.SIFlashSize)...), firmware.SI3605) {
 		return nil, errors.New("stock source reference payload mismatch")
 	}
 

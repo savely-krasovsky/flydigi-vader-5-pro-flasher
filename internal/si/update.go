@@ -30,10 +30,10 @@ func validateNormalIdentity(a device.Attachment, id device.Identity, target uint
 func ValidateTransition(a device.Attachment, id device.Identity, target uint16, sameStockRestore bool) error {
 	allowed := normalSourceAllowed(id.SI, target)
 	if sameStockRestore {
-		allowed = id.SI == 0x3605 && target == 0x3605
+		allowed = id.SI == firmware.SI3605 && target == firmware.SI3605
 	}
 
-	if a.Kind != firmware.RF || id.Main != 0x7154 || !allowed || id.Version != 0x1048 {
+	if a.Kind != firmware.RF || id.Main != mainLegacy || !allowed || id.Version != rfVersion {
 		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, supported SI source for target %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(target), firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 	}
 
@@ -140,7 +140,7 @@ func Update(ctx context.Context, o UpdateOptions) error {
 		return errors.New("only verified stock SI 3518 / 3605 supported")
 	}
 
-	sameStockRestore := o.CompatibleLightingSource && versionTarget == 0x3605
+	sameStockRestore := o.CompatibleLightingSource && versionTarget == firmware.SI3605
 
 	targetPayload, err := firmware.SIPayload(target)
 	if err != nil {
@@ -278,7 +278,7 @@ func CheckTransition(id device.Identity, img *firmware.Image) error {
 		return errors.New("unverified SI image")
 	}
 
-	if id.Main != 0x7154 || !normalSourceAllowed(id.SI, want) || id.Version != 0x1048 {
+	if id.Main != mainLegacy || !normalSourceAllowed(id.SI, want) || id.Version != rfVersion {
 		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(want), firmware.FormatVersion(id.Version))
 	}
 

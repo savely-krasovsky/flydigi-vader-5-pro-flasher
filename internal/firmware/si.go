@@ -33,11 +33,18 @@ var ufwFiles = [...]struct {
 
 type ufwParts [ufwEntries][]byte
 
+// SI versions with a known factory image or known flash contents.
+const (
+	SI3517 uint16 = 0x3517
+	SI3518 uint16 = 0x3518
+	SI3605 uint16 = 0x3605
+)
+
 // Only exact factory containers are accepted until all UFW entry types and
 // the vendor's SI update exchange have been independently validated.
 var factorySI = map[string]uint16{
-	"b9463b4cd73bd364144fb98997816bb52f134b8da03df2115d47f106de910005": 0x3518,
-	"4634d9594dbea7ed1bd981a791489e8c4352279842f86e84f60c336662eccb53": 0x3605,
+	"b9463b4cd73bd364144fb98997816bb52f134b8da03df2115d47f106de910005": SI3518,
+	"4634d9594dbea7ed1bd981a791489e8c4352279842f86e84f60c336662eccb53": SI3605,
 }
 
 // UFW container and new firmware layout reference:

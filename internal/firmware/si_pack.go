@@ -18,9 +18,9 @@ const (
 func siAppVersion(app []byte) uint16 {
 	switch fmt.Sprintf("%x", sha256.Sum256(app)) {
 	case "c9d26b30844682b0d77976fd76dedf797d8ebc719caa2b16b51c5794217bc2a7":
-		return 0x3518
+		return SI3518
 	case "a567adda45609308eb4a190b43fc5af1f61669362ddbbd1b10dcc2b72cf9b62c":
-		return 0x3605
+		return SI3605
 	}
 
 	return 0

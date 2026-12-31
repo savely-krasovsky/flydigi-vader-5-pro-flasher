@@ -42,7 +42,7 @@ func Run(ctx context.Context, img *firmware.Image, o Options) error {
 			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
 		}
 
-		if _, err := si.CompatibleSourceReference(o.Source, 0x3605, true); err != nil {
+		if _, err := si.CompatibleSourceReference(o.Source, firmware.SI3605, true); err != nil {
 			return err
 		}
 	}

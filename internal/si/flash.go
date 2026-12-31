@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
@@ -65,7 +64,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 	versionTarget := firmware.SIVersion(j.target)
 	versionSource := j.sourceVersion
 
-	sameStockRestore := versionTarget == 0x3605 && versionSource == 0x3605 && len(j.reference) > 0
+	sameStockRestore := versionTarget == firmware.SI3605 && versionSource == firmware.SI3605 && len(j.reference) > 0
 	if !normalSourceAllowed(versionSource, versionTarget) && !sameStockRestore {
 		return errors.New("unsupported SI source/target pair")
 	}
@@ -110,7 +109,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 		}
 
 		if !verifiedSourceFlash(before, versionSource) {
-			if len(j.reference) == 0 || versionSource != 0x3605 {
+			if len(j.reference) == 0 || versionSource != firmware.SI3605 {
 				return checkedRefusal(ctx, check, fmt.Errorf("physical flash does not match pinned SHA-256 of exact stock SI %s payload+marker; no writes", firmware.FormatVersion(versionSource)), true)
 			}
 
@@ -181,80 +180,18 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 	return err
 }
 
-// The digest is independently computed from the exact whitelisted UFW's
-// reconstructed physical payload (including its factory marker) and matched
-// byte-for-byte against the saved real 3518 readback. The remaining 290816
-// bytes are not part of this known image and are backed up/preserved unchanged.
-const physicalSHA256V3518 = "3abeed4c1de957905f9418c49b7b86050cfb49acba24ff468d83c3fce51d2bf9"
-
-// Second physical 3518 variant, observed in a repeated matching read on a
-// second-revision controller. All bytes before 0x38fe0 match the canonical
-// factory image; exactly 17 of the final 32 bytes differ. In particular the
-// six blimit-derived bytes at 0x38ff8..0x38ffd are identical. We do not infer
-// the meaning of the remaining marker bytes or allow arbitrary changes there:
-// accept only this exact digest for the live source. Keep physicalHash as the
-// canonical UFW reconstruction digest so optional source files are still
-// checked against the one canonical factory payload.
-const physicalSHA256V3518AltMarker = "b4c3b4db69b53de1e52ddce015950606545e37a48dc3243e1b1dee07181d5297"
-
-// Verified two matching physical reads with SI 3.5.1.7 header and OEM DLL marker.
-// No canonical source UFW available; this digest binds the exact observed prefix
-// only, not future variants. SI 3.5.1.7 is not a supported target.
-const physicalSHA256V3517 = "850fc014cd0ac23f5d2c3809ddbaa24cfeadfc1cffbc931f7fada4cf0b6bbcd8"
-
-const physicalSHA256V3605 = "461c04faa6af7949373db25ffbf329e8b45143c6dad10d4cca7bdb1e0a953380"
-
-// 3.5.1.7 is a source only. A backup for a 3.6.0.5 upgrade can therefore
-// contain either of two versions, even when the previous device is offline.
-func stockSources(target uint16) []uint16 {
-	switch target {
-	case 0x3518:
-		return []uint16{0x3605}
-	case 0x3605:
-		return []uint16{0x3517, 0x3518}
-	}
-
-	return nil
-}
-
-func normalSourceAllowed(source, target uint16) bool {
-	return slices.Contains(stockSources(target), source)
-}
-
-func physicalHash(v uint16) string {
-	switch v {
-	case 0x3518:
-		return physicalSHA256V3518
-	case 0x3605:
-		return physicalSHA256V3605
-	}
-
-	return ""
-}
-
-func verifiedSourceFlash(before []byte, source uint16) bool {
-	return len(before) == physicalFlashSize &&
-		verifiedSourceDigest(fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize])), source)
-}
-
-func verifiedSourceDigest(digest string, source uint16) bool {
-	canonical := physicalHash(source)
-
-	return (source == 0x3517 && digest == physicalSHA256V3517) || (canonical != "" && (digest == canonical ||
-		(source == 0x3518 && digest == physicalSHA256V3518AltMarker)))
-}
-
 func validateOptionalSource(path string, source uint16) error {
-	if source == 0x3517 {
+	v, ok := findVariant(source)
+	if !ok {
+		return errors.New("unsupported SI source")
+	}
+
+	if v.payload == "" {
 		if path != "" {
-			return errors.New("no verified SI 3.5.1.7 source container; physical backup digest required")
+			return fmt.Errorf("no verified SI %s source container; physical backup digest required", firmware.FormatVersion(source))
 		}
 
 		return nil
-	}
-
-	if physicalHash(source) == "" {
-		return errors.New("unsupported SI source")
 	}
 
 	if path == "" {
@@ -275,7 +212,7 @@ func validateOptionalSource(path string, source uint16) error {
 		return err
 	}
 
-	if len(payload) != firmware.SIFlashSize || fmt.Sprintf("%x", sha256.Sum256(payload)) != physicalHash(source) {
+	if len(payload) != firmware.SIFlashSize || fmt.Sprintf("%x", sha256.Sum256(payload)) != v.payload {
 		return errors.New("source container reconstructed payload hash does not match pinned version")
 	}
 
