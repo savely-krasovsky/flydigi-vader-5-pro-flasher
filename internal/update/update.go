@@ -29,7 +29,7 @@ type updater struct {
 // an older SI is only worth a warning.
 const (
 	minMainRFVersion = 0x1048
-	testedSIVersion  = 0x3605
+	testedSIVersion  = firmware.SI3605
 )
 
 func checkTransition(a device.Attachment, id device.Identity, img *firmware.Image) error {
@@ -218,11 +218,11 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 
 		if u.siCompatibleLightingSource {
 			want := firmware.SIVersion(img)
-			if want != 0x3518 && want != 0x3605 {
+			if want != firmware.SI3518 && want != firmware.SI3605 {
 				return errors.New("unverified SI image")
 			}
 
-			if err := si.ValidateTransition(a, id, want, want == 0x3605); err != nil {
+			if err := si.ValidateTransition(a, id, want, want == firmware.SI3605); err != nil {
 				return err
 			}
 

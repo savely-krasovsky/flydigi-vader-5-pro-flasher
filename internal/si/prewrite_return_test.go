@@ -3,7 +3,6 @@ package si
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestRefusalRecovery(t *testing.T) {
@@ -67,7 +67,7 @@ func TestRefusalRecovery(t *testing.T) {
 
 				return nil
 			})
-			if err == nil || resets != tc.count || waits != tc.count || strings.Contains(err.Error(), "original controller returned unchanged") != tc.recovered {
+			if err == nil || resets != tc.count || waits != tc.count || strings.Contains(err.Error(), "the controller is back unchanged") != tc.recovered {
 				t.Fatalf("err=%v resets=%d waits=%d", err, resets, waits)
 			}
 		})
@@ -78,34 +78,31 @@ func TestRefusalRecovery(t *testing.T) {
 // no physical transport, no private firmware. The mock rejects any erase or
 // program attempt for unknown, declined or lost-attachment inputs.
 func TestRefusalMockTransport(t *testing.T) {
-	loaderPath, targetPath, sourcePath := os.Getenv("VADER5_OPEN_LOADER"), os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_SI_3605")
-	if loaderPath == "" || targetPath == "" || sourcePath == "" {
-		t.Skip("provide local pinned factory/public fixtures")
-	}
+	loaderPath, targetPath, sourcePath := testkit.Stock(t, "br23loader.bin"), testkit.Stock(t, "si_chip_V3518.ufw"), testkit.Stock(t, "si_chip_V3605.ufw")
 
 	blob, err := os.ReadFile(loaderPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	target, err := firmware.Read(targetPath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	targetPayload, err := firmware.SIPayload(target)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	src, err := firmware.Read(sourcePath)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	payload, err := firmware.SIPayload(src)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	for _, tc := range []struct {
@@ -134,74 +131,56 @@ func TestRefusalMockTransport(t *testing.T) {
 				full[0] ^= 1
 			}
 
-			ram := make([]byte, len(blob))
-			readN, checks, confirms := 0, 0, 0
+			l := newFakeLoader(t, full)
+			l.Blob = blob
+			checks, confirms := 0, 0
 			p := filepath.Join(t.TempDir(), "private.bin")
 
 			d, err := prepareBackupDestination(p)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("unexpected error: %v", err)
 			}
 			defer d.close()
 
-			access := func(ctx context.Context, location string, action deviceAction) error {
-				return action(func(_ context.Context, out bool, c [16]byte, b []byte) error {
-					op := binary.BigEndian.Uint16(c[:2])
-					pos := binary.BigEndian.Uint32(c[2:6])
+			l.Before = func(c testkit.SICommand, b []byte) (bool, error) {
+				if c.Op != 0xfd05 {
+					return false, nil
+				}
 
-					switch op {
-					case 0xfb06:
-						copy(ram[pos-loaderAddress:], b)
-					case 0xfd07:
-						copy(b, ram[pos-loaderAddress:])
-					case 0xfb08:
-						if !bytes.Equal(ram, blob) {
-							t.Fatal("loader mismatch")
-						}
+				if tc.readFail && l.Reads == 23 {
+					return true, errors.New("read failure")
+				}
 
-						b[0], b[1] = 0xfb, 0x08
-					case 0xfc0a:
-						b[0], b[1], b[2] = 0xfc, 0x0a, 3
-						le.PutUint32(b[4:8], 0xcd7013)
-					case 0xfc14:
-						b[0], b[1] = 0xfc, 0x14
-						binary.BigEndian.PutUint32(b[2:6], 256)
-					case 0xfd05:
-						readN++
-						if tc.readFail && readN == 23 {
-							return errors.New("read failure")
-						}
+				if tc.partial && c.Addr == 256 {
+					copy(b[:1], full[c.Addr:])
+					return true, nil
+				}
 
-						if tc.partial && pos == 256 {
-							copy(b[:1], full[pos:])
-							return nil
-						}
-
-						copy(b, full[pos:pos+uint32(len(b))])
-
-						if tc.changeAfterConfirm && readN > 4096 && pos == 0 {
-							b[0] ^= 1
-						}
-					default:
-						t.Fatalf("unexpected command %#x", op)
-					}
-
-					return nil
-				}, func(on bool) {
-					if on {
-						t.Fatal("write enabled after refusal")
-					}
-				}, func() error {
-					checks++
-
-					if tc.checkFail {
-						return errors.New("attachment changed")
-					}
-
-					return nil
-				})
+				return false, nil
 			}
-			failure := flashJob{loader: blob, target: target, payload: targetPayload, save: func(b []byte) error {
+			l.After = func(c testkit.SICommand, b []byte) error {
+				if c.Op == 0xfd05 && tc.changeAfterConfirm && l.Reads > 4096 && c.Addr == 0 {
+					b[0] ^= 1
+				}
+
+				return nil
+			}
+
+			access := fakeAccess(l, func(on bool) {
+				if on {
+					t.Fatal("write enabled after refusal")
+				}
+			}, func() error {
+				checks++
+
+				if tc.checkFail {
+					return errors.New("attachment changed")
+				}
+
+				return nil
+			})
+
+			failure := flashJob{sourceVersion: 0x3605, loader: blob, target: target, payload: targetPayload, save: func(b []byte) error {
 				if tc.saveFail {
 					return errors.New("disk full")
 				}

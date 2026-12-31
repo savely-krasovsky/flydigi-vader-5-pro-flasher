@@ -9,11 +9,9 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-// The only non-factory source layout verified on actual F5 silicon is the
-// exact stock 3605 code with data-only waiting/startup color changes. Do not
-// equate a valid app CRC with code ABI or persistent-storage compatibility.
-// This policy requires the user to explicitly select the verified original
-// 3605 UFW reference; arbitrary third-party executable changes remain refused.
+// The one modified firmware accepted as a source is stock 3.6.0.5 with other
+// waiting and startup colors. It is compared with the factory image the user
+// passes, and only the color bytes may differ.
 const (
 	areaBase3605  = 0x3000
 	areaLen3605   = 219020
@@ -33,8 +31,8 @@ func CompatibleSourceReference(path string, versionSource uint16, allowed bool) 
 		return nil, nil
 	}
 
-	if versionSource != 0x3605 || path == "" {
-		return nil, errors.New("compatible lighting source requires exact stock SI 3.6.0.5 reference --source and stock 3.5.1.8 or stock 3.6.0.5 target")
+	if versionSource != firmware.SI3605 || path == "" {
+		return nil, errors.New("a lighting-only source needs the factory SI 3.6.0.5 image as --source and factory 3.5.1.8 or 3.6.0.5 as the target")
 	}
 
 	img, err := firmware.Read(path)
@@ -47,7 +45,7 @@ func CompatibleSourceReference(path string, versionSource uint16, allowed bool) 
 		return nil, err
 	}
 
-	if !verifiedSourceFlash(append(bytes.Clone(ref), make([]byte, physicalFlashSize-firmware.SIFlashSize)...), 0x3605) {
+	if !verifiedSourceFlash(append(bytes.Clone(ref), make([]byte, physicalFlashSize-firmware.SIFlashSize)...), firmware.SI3605) {
 		return nil, errors.New("stock source reference payload mismatch")
 	}
 
@@ -93,10 +91,9 @@ func validateArea3605(a []byte) error {
 	return nil
 }
 
-// Only the documented RGB triplets: six waiting colors and the existing lit
-// pixels in startup bank 1. Timing, modes, black/unlit pixels, code, config,
-// directory layout, bootloader, padding and physical marker remain identical.
-// There is deliberately no claim that any arbitrary future app is compatible.
+// allowedPaletteByte tells whether a byte of the application belongs to a
+// color that may differ: the six waiting colors and the lit pixels of startup
+// bank 1.
 func allowedPaletteByte(appOffset int) bool {
 	if appOffset >= 205659 && appOffset < 205677 {
 		return true
@@ -121,15 +118,14 @@ func validateCompatibleLighting(before, reference []byte) error {
 
 	if !bytes.Equal(before[:areaBase3605], reference[:areaBase3605]) ||
 		!bytes.Equal(before[firmware.SIFlashSize-16:firmware.SIFlashSize], reference[firmware.SIFlashSize-16:]) {
-		return errors.New("SI boot or physical factory marker differs")
+		return errors.New("the boot code or the marker differs from factory SI 3.6.0.5")
 	}
-	// The stock directory declares VM at 0x7c000, BTIF at 0x7e000, and
-	// protected code prefix 0x39000. Unknown content in the gap is refused.
-	// Live VM/BTIF/key storage at the high tail is NOT parsed or regenerated;
-	// it is saved and preserved byte-for-byte just as for exact stock sources.
+	// Between the firmware and the settings area at 0x7c000 the flash must
+	// be blank. The settings themselves are not looked at: they are kept as
+	// they are.
 	for _, b := range before[firmware.SIFlashSize:vmStart3605] {
 		if b != 0xff {
-			return errors.New("unexpected data outside declared code/VM range")
+			return errors.New("unexpected data between the firmware and the settings area")
 		}
 	}
 
@@ -155,7 +151,10 @@ func validateCompatibleLighting(before, reference []byte) error {
 			continue
 		}
 
-		return fmt.Errorf("SI source contains non-palette change at physical offset %#x", areaBase3605+i)
+		return fmt.Errorf(
+			"the installed SI differs from the factory one outside the colors, at flash offset %#x",
+			areaBase3605+i,
+		)
 	}
 
 	return nil

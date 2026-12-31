@@ -1,8 +1,7 @@
 package si
 
-// Windows transport uses OS SetupAPI/DeviceIoControl, not vendor DLLs.
-// Hardware validation is still required. Microsoft explicitly documents
-// SCSI_PASS_THROUGH_DIRECT and device-interface enumeration:
+// The Windows transport finds the chip through SetupAPI and talks to it with
+// SCSI_PASS_THROUGH_DIRECT:
 // https://learn.microsoft.com/windows-hardware/drivers/ddi/ntddscsi/ns-ntddscsi-_scsi_pass_through_direct
 // https://learn.microsoft.com/windows/win32/api/setupapi/nf-setupapi-setupdigetdeviceinterfacedetailw
 
@@ -28,7 +27,12 @@ const (
 )
 
 var (
-	diskInterfaceGUID            = windows.GUID{Data1: 0x53f56307, Data2: 0xb6bf, Data3: 0x11d0, Data4: [8]byte{0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b}}
+	diskInterfaceGUID = windows.GUID{
+		Data1: 0x53f56307,
+		Data2: 0xb6bf,
+		Data3: 0x11d0,
+		Data4: [8]byte{0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b},
+	}
 	setupAPI                     = windows.NewLazySystemDLL("setupapi.dll")
 	procEnumDeviceInterfaces     = setupAPI.NewProc("SetupDiEnumDeviceInterfaces")
 	procGetDeviceInterfaceDetail = setupAPI.NewProc("SetupDiGetDeviceInterfaceDetailW")
@@ -45,8 +49,8 @@ type disk struct {
 	instance, usbParent, location, path string
 }
 
-// Locate exactly the BR23 USB device at the port reported by normal F5
-// inspect. Never search arbitrary physical drive numbers or drive letters.
+// findBR23USB finds the BR23 device on the port where the controller was
+// identified. Drive letters and disk numbers are not searched.
 func findBR23USB(location string) (string, map[string]string, error) {
 	var instance string
 
@@ -92,21 +96,34 @@ func diskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, string,
 
 	id := interfaceData{size: uint32(unsafe.Sizeof(interfaceData{}))}
 
-	r, _, err := procEnumDeviceInterfaces.Call(uintptr(set), 0, uintptr(unsafe.Pointer(&diskInterfaceGUID)), uintptr(index), uintptr(unsafe.Pointer(&id)))
+	r, _, err := procEnumDeviceInterfaces.Call(
+		uintptr(set),
+		0,
+		uintptr(unsafe.Pointer(&diskInterfaceGUID)),
+		uintptr(index),
+		uintptr(unsafe.Pointer(&id)),
+	)
 	if r == 0 {
 		return info, "", err
 	}
 
 	var required uint32
 
-	r, _, err = procGetDeviceInterfaceDetail.Call(uintptr(set), uintptr(unsafe.Pointer(&id)), 0, 0, uintptr(unsafe.Pointer(&required)), 0)
+	r, _, err = procGetDeviceInterfaceDetail.Call(
+		uintptr(set),
+		uintptr(unsafe.Pointer(&id)),
+		0,
+		0,
+		uintptr(unsafe.Pointer(&required)),
+		0,
+	)
 	if r != 0 || !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) || required < 8 || required > 65536 {
 		return info, "", fmt.Errorf("disk interface detail length: %w", err)
 	}
 
 	detail := make([]uint16, (required+1)/2)
-	// SP_DEVICE_INTERFACE_DETAIL_DATA_W cbSize is 8 on 64-bit, 6 on 32-bit.
-	// DevicePath itself starts immediately after the DWORD (offset 4).
+	// cbSize of SP_DEVICE_INTERFACE_DETAIL_DATA_W is 8 on 64-bit and 6 on
+	// 32-bit. DevicePath starts right after it, at offset 4.
 	cbSize := uint32(6)
 	if unsafe.Sizeof(uintptr(0)) == 8 {
 		cbSize = 8
@@ -114,7 +131,14 @@ func diskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, string,
 
 	*(*uint32)(unsafe.Pointer(&detail[0])) = cbSize
 	*(*uint32)(unsafe.Pointer(&info)) = uint32(unsafe.Sizeof(info))
-	r, _, err = procGetDeviceInterfaceDetail.Call(uintptr(set), uintptr(unsafe.Pointer(&id)), uintptr(unsafe.Pointer(&detail[0])), uintptr(required), uintptr(unsafe.Pointer(&required)), uintptr(unsafe.Pointer(&info)))
+	r, _, err = procGetDeviceInterfaceDetail.Call(
+		uintptr(set),
+		uintptr(unsafe.Pointer(&id)),
+		uintptr(unsafe.Pointer(&detail[0])),
+		uintptr(required),
+		uintptr(unsafe.Pointer(&required)),
+		uintptr(unsafe.Pointer(&info)),
+	)
 	runtime.KeepAlive(id)
 	runtime.KeepAlive(detail)
 	runtime.KeepAlive(info)
@@ -159,8 +183,8 @@ func findDisk(location string) (disk, error) {
 		if err != nil {
 			return found, err
 		}
-		// Avoid opening unrelated disks. USBSTOR reports the SCSI inquiry
-		// vendor and product in its instance ID, which is an additional guard.
+		// USBSTOR puts the SCSI vendor and product into the instance ID, so
+		// other disks are skipped without opening them.
 		id = strings.ToUpper(id)
 		if !strings.HasPrefix(id, "USBSTOR\\DISK&VEN_BR23&PROD_UBOOT1.00") {
 			continue
@@ -225,8 +249,8 @@ func diskTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allowVend
 	if len(cdb) < 6 || len(cdb) > 16 || len(data) == 0 || len(data) > 512 {
 		return errors.New("invalid SI pass-through request")
 	}
-	// Page align a Go buffer via a slice offset and pin it for the direct
-	// DeviceIoControl operation (the pointer is embedded in the C struct).
+	// The buffer must be page-aligned and pinned: the request holds a
+	// pointer to it.
 	storage := make([]byte, len(data)+4095)
 	offset := int((-uintptr(unsafe.Pointer(&storage[0]))) & 4095)
 	buf := storage[offset : offset+len(data)]
@@ -238,9 +262,8 @@ func diskTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allowVend
 
 	mem := uintptr(unsafe.Pointer(&buf[0]))
 
-	// Preserve caller flash-read prefill in the aligned direct buffer.
-	// Existing zero-initialized flash reads are unchanged; standalone
-	// backup supplies differing canaries to detect residual/no-data.
+	// A flash read keeps what the caller put into the buffer, so that bytes
+	// the transfer left untouched can be told apart.
 	prefillDirectBuffer(out, cdb, data, buf)
 
 	var packet sptBuffer
@@ -264,7 +287,16 @@ func diskTransfer(h windows.Handle, out bool, cdb []byte, data []byte, allowVend
 	var returned uint32
 
 	size := uint32(unsafe.Sizeof(packet))
-	err := windows.DeviceIoControl(h, ioctlSCSIPassThroughDirect, (*byte)(unsafe.Pointer(&packet)), size, (*byte)(unsafe.Pointer(&packet)), size, &returned, nil)
+	err := windows.DeviceIoControl(
+		h,
+		ioctlSCSIPassThroughDirect,
+		(*byte)(unsafe.Pointer(&packet)),
+		size,
+		(*byte)(unsafe.Pointer(&packet)),
+		size,
+		&returned,
+		nil,
+	)
 	runtime.KeepAlive(packet)
 	runtime.KeepAlive(buf)
 
@@ -327,7 +359,7 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 		return err
 	}
 
-	d, err := findDisk(location)
+	disk, err := findDisk(location)
 	if err != nil {
 		return err
 	}
@@ -338,7 +370,7 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 			return err
 		}
 
-		if now != d {
+		if now != disk {
 			return errors.New("BR23 disk interface or USB parent changed")
 		}
 
@@ -351,14 +383,22 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 	defer cancel()
 
 	err = waitReady(readyCtx, 4, 500*time.Millisecond, func() error {
-		path, err := windows.UTF16PtrFromString(d.path)
+		path, err := windows.UTF16PtrFromString(disk.path)
 		if err != nil {
 			return err
 		}
 
-		local, err := windows.CreateFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+		local, err := windows.CreateFile(
+			path,
+			windows.GENERIC_READ|windows.GENERIC_WRITE,
+			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+			nil,
+			windows.OPEN_EXISTING,
+			0,
+			0,
+		)
 		if err != nil {
-			return fmt.Errorf("open exact BR23 disk interface (administrator access may be required): %w", err)
+			return fmt.Errorf("open the BR23 disk (administrator rights may be needed): %w", err)
 		}
 
 		keep := false
@@ -404,14 +444,13 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 
 	defer windows.CloseHandle(h)
 
-	fmt.Printf("Verified BR23 UBOOT1.00 at %s (Windows).\n", location)
+	fmt.Fprintf(messages, "BR23 UBOOT1.00 at %s, INQUIRY verified.\n", location)
 
 	return action(h, check)
 }
 
-// Win32 errors 31 (ERROR_GEN_FAILURE) and 21 (ERROR_NOT_READY) only.
-// USB disconnect, denied access, malformed replies, attachment mismatches,
-// all other failures fail closed. No general retry wrapper around transfers.
+// transientStorageError tells whether err is ERROR_GEN_FAILURE (31) or
+// ERROR_NOT_READY (21), the two errors a read may be repeated after.
 func transientStorageError(err error) bool {
 	return errors.Is(err, windows.ERROR_GEN_FAILURE) || errors.Is(err, windows.ERROR_NOT_READY)
 }
@@ -467,7 +506,7 @@ func ProbeRAM(ctx context.Context, location string) error {
 			return err
 		}
 
-		fmt.Println("Verified volatile BR23 RAM read/write/readback and restoration.")
+		fmt.Fprintln(messages, "BR23 RAM read, written, read back and restored.")
 
 		return nil
 	})
@@ -486,27 +525,27 @@ func ResetLoader(ctx context.Context, location string) error {
 
 func resetLoaderLocked(ctx context.Context, location string) error {
 	return withDiskLocked(ctx, location, func(h windows.Handle, check func() error) error {
-		r := make([]byte, 16)
+		reply := make([]byte, 16)
 
-		c := loaderCDB(0xfc0a, 0, 0, nil)
-		if err := diskTransfer(h, false, c[:], r, true); err != nil {
+		cdb := loaderCDB(opNORIdentity, 0, 0, nil)
+		if err := diskTransfer(h, false, cdb[:], reply, true); err != nil {
 			return err
 		}
 
-		if err := validateNORIdentity(r); err != nil {
-			return fmt.Errorf("%w; unverified running SI RAM loader; no reset sent", err)
+		if err := validateNORIdentity(reply); err != nil {
+			return fmt.Errorf("%w; this is not the expected SI loader, no restart was requested", err)
 		}
 
 		if err := check(); err != nil {
 			return err
 		}
 
-		c = loaderCDB(0xfc14, 0, 0, nil)
-		if err := diskTransfer(h, false, c[:], r, true); err != nil {
+		cdb = loaderCDB(opBufferSize, 0, 0, nil)
+		if err := diskTransfer(h, false, cdb[:], reply, true); err != nil {
 			return err
 		}
 
-		if !bytes.Equal(r[:2], []byte{0xfc, 0x14}) {
+		if !bytes.Equal(reply[:2], []byte{0xfc, 0x14}) {
 			return errors.New("unexpected SI loader buffer response")
 		}
 
@@ -518,10 +557,10 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		c = loaderCDB(0xfc0c, 1, 0, nil)
+		cdb = loaderCDB(opRunApp, 1, 0, nil)
 
-		fmt.Println("Requesting public BR23 loader restart. Verify controller identity after USB re-enumeration.")
+		fmt.Fprintln(messages, "Asking the SI loader to start the firmware.")
 
-		return diskTransfer(h, false, c[:], r, true)
+		return diskTransfer(h, false, cdb[:], reply, true)
 	})
 }

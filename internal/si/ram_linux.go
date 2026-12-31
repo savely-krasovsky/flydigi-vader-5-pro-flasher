@@ -8,11 +8,15 @@ import (
 
 func checkRAMResult(h sgIOHeader) error {
 	if h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 || h.info&1 != 0 {
-		return fmt.Errorf("SI RAM transport failure (status=%d host=%d driver=%d)", h.status, h.hostStatus, h.driverStatus)
+		return fmt.Errorf(
+			"SI RAM transport failure (status=%d host=%d driver=%d)",
+			h.status,
+			h.hostStatus,
+			h.driverStatus,
+		)
 	}
-	// The observed BR23 ROM returns the full transfer size as residual for
-	// some vendor commands even when all data arrived. RAM readback is
-	// independently checked byte-for-byte. INQUIRY never accepts a residual.
+	// The BR23 ROM reports the full length as residual for some commands
+	// even when all data arrived. The readback is compared separately.
 	if h.residual != 0 && h.residual != ramProbeSize {
 		return errors.New("unexpected SI RAM transfer residual")
 	}
@@ -52,7 +56,7 @@ func ProbeRAM(ctx context.Context, location string) error {
 			return err
 		}
 
-		fmt.Println("Verified native Go BR23 volatile RAM read, write, readback and original-byte restoration. No DLL, jump or flash access.")
+		fmt.Fprintln(messages, "BR23 RAM read, written, read back and restored.")
 
 		return nil
 	})

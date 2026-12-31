@@ -55,7 +55,14 @@ func TestWindowsReadinessErrorClassification(t *testing.T) {
 	for _, tc := range []struct {
 		err error
 		ok  bool
-	}{{windows.ERROR_GEN_FAILURE, true}, {windows.ERROR_NOT_READY, true}, {windows.ERROR_DEVICE_NOT_CONNECTED, false}, {windows.ERROR_ACCESS_DENIED, false}, {windows.ERROR_SEM_TIMEOUT, false}, {errors.New("wrong INQUIRY"), false}} {
+	}{
+		{windows.ERROR_GEN_FAILURE, true},
+		{windows.ERROR_NOT_READY, true},
+		{windows.ERROR_DEVICE_NOT_CONNECTED, false},
+		{windows.ERROR_ACCESS_DENIED, false},
+		{windows.ERROR_SEM_TIMEOUT, false},
+		{errors.New("wrong INQUIRY"), false},
+	} {
 		if transientStorageError(fmt.Errorf("DeviceIoControl: %w", tc.err)) != tc.ok {
 			t.Fatal(tc)
 		}

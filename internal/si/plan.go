@@ -9,6 +9,7 @@ import (
 
 const sectorSize = 4096
 
+// planStep is one erase, program or CRC check of the plan.
 type planStep struct {
 	op     uint16
 	addr   uint32
@@ -17,9 +18,9 @@ type planStep struct {
 	data   []byte
 }
 
-// Construct a purely offline plan, matching the successful factory 3605
-// trace including the temporary header, individual erase checks, delayed
-// header sectors and final readback CRC requests. See executePlan.
+// BuildPlan lists the steps that write img, in the order of the factory update
+// to 3.6.0.5: a temporary header at 0x1000, the erase of every sector, the
+// data sectors, then sectors 0 and 1, and at the end the CRC of every sector.
 func BuildPlan(img *firmware.Image) ([]planStep, error) {
 	flash, err := firmware.SIPayload(img)
 	if err != nil {
@@ -29,7 +30,7 @@ func BuildPlan(img *firmware.Image) ([]planStep, error) {
 	return buildPlanBytes(flash)
 }
 
-// Used by the factory-only wrapper and synthetic test simulations.
+// buildPlanBytes is BuildPlan for a payload.
 func buildPlanBytes(flash []byte) ([]planStep, error) {
 	if len(flash)%sectorSize != 0 || len(flash) < 3*sectorSize || len(flash) > firmware.SIFlashSize {
 		return nil, errors.New("invalid or unprotected SI flash range")
@@ -39,16 +40,16 @@ func buildPlanBytes(flash []byte) ([]planStep, error) {
 
 	erasedCRC := firmware.UFWCRC(bytes.Repeat([]byte{0xff}, sectorSize))
 	erase := func(addr uint32) {
-		plan = append(plan, planStep{op: 0xfb01, addr: addr})
-		plan = append(plan, planStep{op: 0xfc13, addr: addr, length: sectorSize, crc: erasedCRC})
+		plan = append(plan, planStep{op: opErase, addr: addr})
+		plan = append(plan, planStep{op: opCheckCRC, addr: addr, length: sectorSize, crc: erasedCRC})
 	}
 	write := func(addr uint32, data []byte) {
-		plan = append(plan, planStep{op: 0xfb04, addr: addr, length: uint16(len(data)), crc: firmware.UFWCRC(data), data: data})
+		plan = append(plan, planStep{op: opProgram, addr: addr, length: uint16(len(data)), crc: firmware.UFWCRC(data), data: data})
 	}
 
 	erase(0x1000)
 	write(0x1000, flash[:64])
-	plan = append(plan, planStep{op: 0xfc13, addr: 0x1000, length: 64, crc: firmware.UFWCRC(flash[:64])})
+	plan = append(plan, planStep{op: opCheckCRC, addr: 0x1000, length: 64, crc: firmware.UFWCRC(flash[:64])})
 
 	erase(0)
 
@@ -67,7 +68,7 @@ func buildPlanBytes(flash []byte) ([]planStep, error) {
 
 	for off := 0; off < len(flash); off += sectorSize {
 		plan = append(plan, planStep{
-			op: 0xfc13, addr: uint32(off), length: sectorSize,
+			op: opCheckCRC, addr: uint32(off), length: sectorSize,
 			crc: firmware.UFWCRC(flash[off : off+sectorSize]),
 		})
 	}

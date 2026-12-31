@@ -27,6 +27,8 @@ func parse(t *testing.T, args ...string) ([]options, error) {
 
 func TestCommandLine(t *testing.T) {
 	for _, args := range [][]string{
+		{"pack-si"}, {"pack-si", "app.bin"}, {"pack-si", "app.bin", ""}, {"pack-si", "", "out.ufw"},
+		{"pack-si", "a", "b", "c"}, {"pack-si", "--template=", "a", "b"}, {"pack-si", "--force", "app.bin", "out.ufw"},
 		{"unknown"}, {"backup-si"}, {"backup-si", "loader.bin"}, {"backup-si", "loader.bin", "backup.bin", "extra"}, {"inspect", "dongle"}, {"verify"}, {"verify", ""}, {"verify", "mcu", "a.bin"}, {"verify", "", "a.bin", "b.bin"},
 		{"flash"}, {"flash", "a.bin"}, {"flash", "--dry-run", "a.bin"}, {"flash", "mcu", "main.bin"}, {"flash", "", "a.bin"},
 		{"flash", "rf", ""}, {"flash", "rf", "--dry-run"}, {"flash", "rf", "a.bin", "b.bin"}, {"flash", "--force", "rf", "a.bin"},
@@ -51,6 +53,8 @@ func TestCommandLine(t *testing.T) {
 		want options
 	}{
 		{[]string{"inspect"}, options{cmd: "inspect"}},
+		{[]string{"pack-si", "app.bin", "out.ufw"}, options{cmd: "pack-si", path: "app.bin", output: "out.ufw"}},
+		{[]string{"pack-si", "--template", "stock.ufw", "app.bin", "out.ufw"}, options{cmd: "pack-si", path: "app.bin", output: "out.ufw", source: "stock.ufw"}},
 		{[]string{"backup-si", "loader.bin", "backup.bin"}, options{cmd: "backup-si", loader: "loader.bin", output: "backup.bin"}},
 		{[]string{"backup-si", "--current-main", "loader.bin", "backup.bin"}, options{cmd: "backup-si", loader: "loader.bin", output: "backup.bin", backupCurrent: true}},
 		{[]string{"inspect-si-loader", "/sys/devices/usb1/1-1"}, options{cmd: "inspect-si-loader", path: "/sys/devices/usb1/1-1"}},

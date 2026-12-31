@@ -18,7 +18,7 @@ func Dump(ctx context.Context, location, loaderPath, output string) error {
 	}
 
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
-		return errors.New("output already exists or could not be checked")
+		return errors.New("the output file already exists or cannot be checked")
 	}
 
 	return withDevice(ctx, location, func(xfer exchange, enable func(bool), check func() error) error {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,10 +15,7 @@ import (
 )
 
 func TestFactoryMain(t *testing.T) {
-	path := os.Getenv("VADER5_MAIN_7228")
-	if path == "" {
-		t.Skip("set VADER5_MAIN_7228 to the stock .bin")
-	}
+	path := testkit.Stock(t, "main_chip_V7228.bin")
 
 	img, err := firmware.Read(path)
 	if err != nil {

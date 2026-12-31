@@ -9,9 +9,8 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
-// Reset is separate from all read/erase/program paths. Only the exact public
-// RAM loader's known NOR identity and USB buffer are accepted before RUN_APP.
-// A disappearing USB device is an expected possibility, not proof of success.
+// ResetLoader restarts the firmware from a running loader. The chip may drop
+// off USB before it answers, which is not a sign of success.
 func ResetLoader(ctx context.Context, location string) error {
 	release, err := usb.Lock()
 	if err != nil {
@@ -26,21 +25,21 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 	return withLoaderLocked(ctx, location, true, func(fd int, check func() error) error {
 		xfer := sgTransport(fd, check, nil)
 
-		r := make([]byte, 16)
-		if err := xfer(ctx, false, loaderCDB(0xfc0a, 0, 0, nil), r); err != nil {
+		reply := make([]byte, 16)
+		if err := xfer(ctx, false, loaderCDB(opNORIdentity, 0, 0, nil), reply); err != nil {
 			return err
 		}
 
-		if err := validateNORIdentity(r); err != nil {
-			return fmt.Errorf("%w; not the verified running BR23 RAM loader; no reset sent", err)
+		if err := validateNORIdentity(reply); err != nil {
+			return fmt.Errorf("%w; this is not the expected SI loader, no restart was requested", err)
 		}
 
-		if err := xfer(ctx, false, loaderCDB(0xfc14, 0, 0, nil), r); err != nil {
+		if err := xfer(ctx, false, loaderCDB(opBufferSize, 0, 0, nil), reply); err != nil {
 			return err
 		}
 
-		if !bytes.Equal(r[:2], []byte{0xfc, 0x14}) {
-			return errors.New("unexpected loader response; no reset sent")
+		if !bytes.Equal(reply[:2], []byte{0xfc, 0x14}) {
+			return errors.New("unexpected loader reply; no restart was requested")
 		}
 
 		if err := ctx.Err(); err != nil {
@@ -51,13 +50,19 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		c := loaderCDB(0xfc0c, 1, 0, nil)
-		h, err := sgExchange(fd, false, c[:], r)
+		cdb := loaderCDB(opRunApp, 1, 0, nil)
+		h, err := sgExchange(fd, false, cdb[:], reply)
 
-		fmt.Println("Requested the public BR23 loader to run its existing app; no flash write. Verify USB re-enumeration and version.")
+		fmt.Fprintln(messages, "Asked the SI loader to start the firmware.")
 
 		if err != nil || h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 {
-			return fmt.Errorf("reset response interrupted: %v, status %d host %d driver %d; do not retry before checking USB", err, h.status, h.hostStatus, h.driverStatus)
+			return fmt.Errorf(
+				"the restart request was interrupted: %v, status %d host %d driver %d",
+				err,
+				h.status,
+				h.hostStatus,
+				h.driverStatus,
+			)
 		}
 
 		return nil

@@ -3,7 +3,6 @@ package firmware
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
@@ -88,10 +87,7 @@ func TestMainImage(t *testing.T) {
 }
 
 func TestFactoryMainLegacy(t *testing.T) {
-	path := os.Getenv("VADER5_MAIN_7154")
-	if path == "" {
-		t.Skip("set VADER5_MAIN_7154 to the stock .bin")
-	}
+	path := testkit.Stock(t, "main_chip_V7154.bin")
 
 	img, err := Read(path)
 	if err != nil {

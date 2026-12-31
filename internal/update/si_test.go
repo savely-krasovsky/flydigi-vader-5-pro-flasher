@@ -55,6 +55,9 @@ func TestSICompatibleDryRun(t *testing.T) {
 		{"same explicit", 0x7154, 0x1048, 0x3605, 0x3605, true, true},
 		{"same implicit", 0x7154, 0x1048, 0x3605, 0x3605, false, false},
 		{"downgrade explicit", 0x7154, 0x1048, 0x3605, 0x3518, true, true},
+		{"upgrade 3517", 0x7154, 0x1048, 0x3517, 0x3605, false, true},
+		{"3517 old RF refused", 0x7154, 0x1024, 0x3517, 0x3605, false, false},
+		{"3517 downgrade refused", 0x7154, 0x1048, 0x3517, 0x3518, false, false},
 		{"upgrade normal", 0x7154, 0x1048, 0x3518, 0x3605, false, true},
 		{"upgrade incompatible flag", 0x7154, 0x1048, 0x3518, 0x3605, true, false},
 		{"modern main unvalidated", 0x7228, 0x1048, 0x3605, 0x3605, true, false},
@@ -88,7 +91,7 @@ func TestSICompatibleDryRun(t *testing.T) {
 	}
 
 	img := &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(0x3605)}
-	if err := Run(t.Context(), img, Options{SICompatibleLightingSource: true}); err == nil || !strings.Contains(err.Error(), "reference") {
+	if err := Run(t.Context(), img, Options{SICompatibleLightingSource: true}); err == nil || !strings.Contains(err.Error(), "--source") {
 		t.Fatal("missing exact source reference not refused before discovery", err)
 	}
 }

@@ -149,6 +149,25 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 				},
 			},
 			{
+				Name:      "pack-si",
+				Usage:     "rebuild a verified factory SI UFW offline from its application",
+				ArgsUsage: "APP.bin OUTPUT.ufw",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "template", Usage: "original SI UFW supplying the vendor components (overrides embedded files)"},
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 2 || c.Args().First() == "" || c.Args().Get(1) == "" {
+						return errors.New("pack-si requires an application and a new output path")
+					}
+
+					if c.IsSet("template") && c.String("template") == "" {
+						return errors.New("--template requires an original SI UFW")
+					}
+
+					return execute(ctx, options{cmd: "pack-si", path: c.Args().First(), output: c.Args().Get(1), source: c.String("template")})
+				},
+			},
+			{
 				Name:      "verify",
 				Usage:     "check an image offline",
 				ArgsUsage: "[main|rf|dongle|si] IMAGE",
@@ -251,6 +270,10 @@ func (o *options) setImage(args []string, detect bool) error {
 }
 
 func execute(ctx context.Context, o options) error {
+	if o.cmd == "pack-si" {
+		return packSI(o)
+	}
+
 	if o.cmd == "backup-si" {
 		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer cancel()
@@ -308,7 +331,7 @@ func execute(ctx context.Context, o options) error {
 
 	fmt.Printf("\nSHA-256: %x\n", img.Digest)
 
-	if img.Target == firmware.SI && firmware.SIVersion(img) == 0x3605 {
+	if img.Target == firmware.SI && firmware.SIVersion(img) == firmware.SI3605 {
 		plan, err := si.BuildPlan(img)
 		if err != nil {
 			return err

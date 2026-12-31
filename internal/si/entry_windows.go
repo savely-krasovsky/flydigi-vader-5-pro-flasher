@@ -31,7 +31,7 @@ func enterBR23With(ctx context.Context, s *device.Session, request func(context.
 
 			select {
 			case <-wait.Done():
-				return errors.New("BR23 disk interface did not appear at the original USB location")
+				return errors.New("the BR23 disk did not appear on the port of the controller")
 			case <-time.After(250 * time.Millisecond):
 			}
 		}

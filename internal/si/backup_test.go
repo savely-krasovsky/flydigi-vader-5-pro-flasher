@@ -23,6 +23,11 @@ func TestBackupEntryFrame(t *testing.T) {
 		t.Fatal("legacy frame changed", err, frame)
 	}
 
+	old.SI = 0x3517
+	if frame, err := backupEntryFrame(old); err != nil || !bytes.Equal(frame, switchFrame()) {
+		t.Fatal("3517 legacy frame not accepted", err)
+	}
+
 	modern := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048}
 	frame, err = backupEntryFrame(modern)
 	want := make([]byte, 33)
@@ -33,7 +38,12 @@ func TestBackupEntryFrame(t *testing.T) {
 		t.Fatalf("GPA6 frame got %x want %x error %v", frame, want, err)
 	}
 
-	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7228, SI: 0x3605, Version: 0x1024}, {Main: 0x7229, SI: 0x3605, Version: 0x1048}} {
+	for _, bad := range []device.Identity{
+		{Main: 0x7228, SI: 0x3518, Version: 0x1048},
+		{Main: 0x7154, SI: 0x3516, Version: 0x1048},
+		{Main: 0x7228, SI: 0x3605, Version: 0x1024},
+		{Main: 0x7229, SI: 0x3605, Version: 0x1048},
+	} {
 		if _, err := backupEntryFrame(bad); err == nil {
 			t.Fatal("unsupported identity accepted", bad)
 		}
@@ -43,7 +53,7 @@ func TestBackupEntryFrame(t *testing.T) {
 
 	id := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048, CRC: 123, UID: [13]byte{1, 2, 3}}
 	if err := verifyBackupReturn(a, a, id, id); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	for _, altered := range []device.Identity{{Main: 0x7154}, {SI: 0x3518}, {Version: 0x1047}, {CRC: 124}, {UID: [13]byte{4}}} {
@@ -74,7 +84,7 @@ func TestBackupAtomicExclusive(t *testing.T) {
 
 	d, err := prepareBackupDestination(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 	defer d.close()
 
@@ -83,7 +93,7 @@ func TestBackupAtomicExclusive(t *testing.T) {
 	}
 
 	if err = d.save(data); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	back, err := os.ReadFile(path)
@@ -99,12 +109,12 @@ func TestBackupAtomicExclusive(t *testing.T) {
 
 	r, err := prepareBackupDestination(race)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 	defer r.close()
 
 	if err = os.WriteFile(race, []byte("existing"), 0o600); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if err = r.save(data); err == nil {
@@ -120,7 +130,7 @@ func TestBackupAtomicExclusive(t *testing.T) {
 
 	x, err := prepareBackupDestination(wrong)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	x.close()
@@ -185,6 +195,11 @@ func TestBackupCanaryReads(t *testing.T) {
 }
 
 func TestBackupTransaction(t *testing.T) {
+	untilSave := []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "save", "unlock"}
+	whole := []string{
+		"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "save", "reset", "wait", "unlock",
+	}
+
 	for _, tc := range []struct {
 		name           string
 		fail           string
@@ -192,14 +207,14 @@ func TestBackupTransaction(t *testing.T) {
 		resetErr       bool
 		want           []string
 	}{
-		{"modern ok", "", true, false, []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "save", "reset", "wait", "unlock"}},
+		{"modern ok", "", true, false, whole},
 		{"modern opt-in required", "", false, false, []string{"idle", "lock", "discover", "open", "probe", "unlock"}},
 		{"entry fails", "enter", true, false, []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "unlock"}},
 		{"read fails", "read", true, false, []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "unlock"}},
-		{"save fails", "save", true, false, []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "save", "unlock"}},
-		{"cancel after save", "cancel", true, false, []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "save", "unlock"}},
-		{"return fails", "wait", true, false, []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "save", "reset", "wait", "unlock"}},
-		{"reset response interrupted then verified return", "", true, true, []string{"idle", "lock", "discover", "open", "probe", "discover", "enter", "read", "save", "reset", "wait", "unlock"}},
+		{"save fails", "save", true, false, untilSave},
+		{"cancel after save", "cancel", true, false, untilSave},
+		{"return fails", "wait", true, false, whole},
+		{"reset response interrupted then verified return", "", true, true, whole},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -217,9 +232,15 @@ func TestBackupTransaction(t *testing.T) {
 			a := device.Attachment{Kind: firmware.RF, Location: "verified"}
 			id := device.Identity{Main: 0x7228, SI: 0x3605, Version: 0x1048}
 			data := bytes.Repeat([]byte{0x43}, physicalFlashSize)
-			ops := backupOps{idle: func() error { return step("idle") }, lock: func() (func(), error) { return func() { _ = step("unlock") }, step("lock") }, discover: func() (device.Attachment, error) { return a, step("discover") }, open: func(device.Attachment) (*device.Session, error) {
+			ops := backupOps{idle: func() error { return step("idle") }, lock: func() (func(), error) {
+				return func() { _ = step("unlock") }, step("lock")
+			}, discover: func() (device.Attachment, error) {
+				return a, step("discover")
+			}, open: func(device.Attachment) (*device.Session, error) {
 				return &device.Session{Close: func() {}}, step("open")
-			}, probe: func(context.Context, *device.Session) (device.Identity, error) { return id, step("probe") }, enter: func(_ context.Context, _ *device.Session, i device.Identity) error {
+			}, probe: func(context.Context, *device.Session) (device.Identity, error) {
+				return id, step("probe")
+			}, enter: func(_ context.Context, _ *device.Session, i device.Identity) error {
 				if i != id {
 					t.Fatal("wrong identity")
 				}
@@ -267,8 +288,8 @@ func TestBackupTransaction(t *testing.T) {
 				t.Fatalf("got %v %v want %v", log, err, tc.want)
 			}
 
-			if tc.fail == "save" && !strings.Contains(err.Error(), "no flash write") {
-				t.Fatal(err)
+			if tc.fail == "save" && !strings.Contains(err.Error(), "nothing was written to flash") {
+				t.Fatalf("unexpected error: %v", err)
 			}
 		})
 	}

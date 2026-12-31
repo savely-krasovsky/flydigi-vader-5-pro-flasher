@@ -3,31 +3,38 @@ package si
 import (
 	"bytes"
 	"crypto/sha256"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 	"os"
 	"testing"
-
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSourceDigestFromFactory(t *testing.T) {
-	p := os.Getenv("VADER5_SI_3518")
-	if p == "" {
-		t.Skip("stock payload not provided")
+	p := testkit.Stock(t, "si_chip_V3518.ufw")
+	if err := validateOptionalSource(p, 0x3518); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestSourceDigestFromReadback(t *testing.T) {
+	p, dump := testkit.Stock(t, "si_chip_V3518.ufw"), os.Getenv("VADER5_NATIVE_SI_3518")
+	if dump == "" {
+		t.Skip("physical readback required")
 	}
 
 	im, err := firmware.Read(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	b, err := firmware.SIPayload(im)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
-	d, err := os.ReadFile(os.Getenv("VADER5_NATIVE_SI_3518"))
+	d, err := os.ReadFile(dump)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if len(d) != physicalFlashSize || !bytes.Equal(b, d[:firmware.SIFlashSize]) {
@@ -36,10 +43,6 @@ func TestSourceDigestFromFactory(t *testing.T) {
 
 	if !verifiedSourceFlash(d, 0x3518) {
 		t.Fatalf("stock hash mismatch: %x", sha256.Sum256(b))
-	}
-
-	if err := validateOptionalSource(p, 0x3518); err != nil {
-		t.Fatal(err)
 	}
 
 	d[0] ^= 1
@@ -57,7 +60,7 @@ func TestSourceDigestFromFactory(t *testing.T) {
 
 func TestOptionalSourceValidation(t *testing.T) {
 	if err := validateOptionalSource("", 0x3518); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if verifiedSourceFlash(nil, 0x3518) || verifiedSourceFlash(make([]byte, physicalFlashSize), 0x3605) {
@@ -66,19 +69,16 @@ func TestOptionalSourceValidation(t *testing.T) {
 }
 
 func TestReverseStockDigest(t *testing.T) {
-	p := os.Getenv("VADER5_SI_3605")
-	if p == "" {
-		t.Skip("stock payload not provided")
-	}
+	p := testkit.Stock(t, "si_chip_V3605.ufw")
 
 	im, err := firmware.Read(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	b, err := firmware.SIPayload(im)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	d := make([]byte, physicalFlashSize)
@@ -89,7 +89,7 @@ func TestReverseStockDigest(t *testing.T) {
 	}
 
 	if err := validateOptionalSource(p, 0x3605); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if validateOptionalSource(p, 0x3518) == nil {

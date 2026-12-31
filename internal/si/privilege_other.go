@@ -2,6 +2,6 @@
 
 package si
 
-// The existing Linux isolated-bus/root authorization guard remains in the
-// platform entry code; do not broaden or alter other platform behavior.
+// preflightEntry has nothing to check here: on Linux the entry code checks
+// the privileges and the USB bus itself.
 func preflightEntry() error { return nil }

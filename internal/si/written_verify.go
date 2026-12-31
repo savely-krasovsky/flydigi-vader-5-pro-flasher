@@ -14,23 +14,22 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-// Only the audited stock-to-opposite-stock case for independent verification.
-// A prior backup is supplied with its exact recorded SHA-256, which must
-// match the complete private file. The untouched tail comes from that backup
-// and the expected prefix comes from the exact whitelisted factory target.
+// expectedWrittenStock is the flash an update to target leaves behind: the
+// factory payload followed by the tail of the backup taken before it. The
+// backup must have the SHA-256 that was printed when it was saved.
 func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA string) ([]byte, error) {
 	expectedHash, err := hex.DecodeString(backupSHA)
 	if err != nil || len(expectedHash) != sha256.Size || len(before) != physicalFlashSize {
-		return nil, errors.New("exact full prior SI backup and its recorded SHA-256 required")
+		return nil, errors.New("the full SI backup and its SHA-256 are required")
 	}
 
 	got := sha256.Sum256(before)
 	if !bytes.Equal(got[:], expectedHash) {
-		return nil, errors.New("prior SI backup SHA-256 differs from recorded value")
+		return nil, errors.New("the SI backup has another SHA-256")
 	}
 
-	if target == nil || target.Target != firmware.SI || !verifiedSourceFlash(before, oppositeVersion(firmware.SIVersion(target))) {
-		return nil, errors.New("prior source backup prefix is not exact opposite factory SI for this target")
+	if target == nil || target.Target != firmware.SI || !verifiedStockSourceForTarget(before, firmware.SIVersion(target)) {
+		return nil, errors.New("the SI backup does not hold a factory SI this target can replace")
 	}
 
 	prefix, err := firmware.SIPayload(target)
@@ -44,39 +43,61 @@ func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA strin
 	return out, nil
 }
 
-// No loader blob, RAM write/jump, enable-write callback invocation or reset.
-// Only the already-running NOR/buffer replies, exact USB interface binding,
-// and expected 512KiB read-only byte comparison. Original normal UID is not
-// present in BR23; verify it after a separately authorized guarded restart.
-func verifyWrittenWith(ctx context.Context, location string, expected []byte, access deviceAccess, retryable func(error) bool) error {
+func verifiedStockSourceForTarget(before []byte, target uint16) bool {
+	for _, source := range stockSources(target) {
+		if verifiedSourceFlash(before, source) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// verifyWrittenWith compares the flash with expected through a loader that
+// is already running. It uploads nothing, writes nothing and does not restart
+// the chip.
+func verifyWrittenWith(
+	ctx context.Context,
+	location string,
+	expected []byte,
+	access deviceAccess,
+	retryable func(error) bool,
+) error {
 	if location == "" || len(expected) != physicalFlashSize {
 		return errors.New("exact original USB location and full expected bytes required")
 	}
 
 	err := access(ctx, location, func(xfer exchange, _ func(bool), check func() error) error {
-		// Strict allowlist wrapper prevents accidental RAM/reset/flash opcodes,
-		// even if future shared helper code changes.
-		readOnly := func(ctx context.Context, out bool, c [16]byte, data []byte) error {
-			op := binary.BigEndian.Uint16(c[:2])
-			if out || op != 0xfc0a && op != 0xfc14 && op != 0xfd05 {
+		// Only the two queries and the flash read get through.
+		readOnly := func(ctx context.Context, out bool, cdb [16]byte, data []byte) error {
+			op := binary.BigEndian.Uint16(cdb[:2])
+			if out || op != opNORIdentity && op != opBufferSize && op != opFlashRead {
 				return errors.New("read-only verification blocked a non-query operation")
 			}
 
-			return xfer(ctx, out, c, data)
+			return xfer(ctx, out, cdb, data)
 		}
 
 		var identity loaderIdentity
 		if err := verifyLoaderBinding(ctx, readOnly, check, &identity); err != nil {
-			return fmt.Errorf("already running public loader could not be verified (no RAM upload/jump attempted): %w", err)
+			return fmt.Errorf("the running loader could not be checked: %w", err)
 		}
 
 		return compareFlash(ctx, readOnly, check, &identity, expected, retryable, postWriteComparison)
 	})
 	if err != nil {
-		return fmt.Errorf("post-write verification not established; no flash mutation or reset issued by verification; keep power connected, do not retry writes: %w", err)
+		return fmt.Errorf(
+			"the written SI could not be verified; the check itself wrote nothing; keep the controller powered and do not retry: %w",
+			err,
+		)
 	}
 
-	fmt.Printf("SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; exact factory target and unchanged prior tail. No RAM reload, erase/program or reset performed. Verify original normal board after separately authorized guarded restart.\n", len(expected), sha256.Sum256(expected))
+	fmt.Fprintf(
+		messages,
+		"SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; the flash holds the target SI and the tail of the backup. The chip was not restarted.\n",
+		len(expected),
+		sha256.Sum256(expected),
+	)
 
 	return nil
 }

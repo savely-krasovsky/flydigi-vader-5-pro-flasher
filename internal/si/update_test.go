@@ -25,10 +25,14 @@ func TestNormalIdentity(t *testing.T) {
 
 	id := device.Identity{Main: 0x7154, SI: 0x3518, Version: 0x1048, CRC: 0x1234, UID: [13]byte{0x14, 0x20, 1}}
 	if err := validateNormalIdentity(a, id, 0x3605); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
-	for _, bad := range []device.Identity{{Main: 0x7228, SI: 0x3518, Version: 0x1048}, {Main: 0x7154, SI: 0x3517, Version: 0x1048}, {Main: 0x7154, SI: 0x3518, Version: 0x1024}} {
+	for _, bad := range []device.Identity{
+		{Main: 0x7228, SI: 0x3518, Version: 0x1048},
+		{Main: 0x7154, SI: 0x3516, Version: 0x1048},
+		{Main: 0x7154, SI: 0x3518, Version: 0x1024},
+	} {
 		if validateNormalIdentity(a, bad, 0x3605) == nil {
 			t.Fatal("unverified source accepted")
 		}
@@ -38,7 +42,7 @@ func TestNormalIdentity(t *testing.T) {
 
 	post.SI = 0x3605
 	if err := verifyReturn(a, a, id, post, 0x3605); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	post.UID[2]++
@@ -66,14 +70,14 @@ func TestReverseReturn(t *testing.T) {
 
 	old := device.Identity{Main: 0x7154, SI: 0x3605, Version: 0x1048, CRC: 0x1234}
 	if err := validateNormalIdentity(a, old, 0x3518); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	post := old
 
 	post.SI = 0x3518
 	if err := verifyReturn(a, a, old, post, 0x3518); err != nil {
-		t.Fatal(err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if verifyReturn(a, a, old, old, 0x3518) == nil {
@@ -108,6 +112,10 @@ func TestSameVersionSourceIdentity(t *testing.T) {
 }
 
 func fixtureImage(want uint16) *firmware.Image {
+	if want != 0x3518 && want != 0x3605 {
+		return &firmware.Image{Target: firmware.SI}
+	}
+
 	return &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(want)}
 }
 
@@ -116,7 +124,9 @@ func TestTransition(t *testing.T) {
 		main, old, next uint16
 		ok              bool
 	}{
-		{0x7154, 0x3517, 0x3605, false},
+		{0x7154, 0x3517, 0x3605, true},
+		{0x7154, 0x3517, 0x3518, false},
+		{0x7154, 0x3605, 0x3517, false},
 		{0x7154, 0x3518, 0x3605, true},
 		{0x7154, 0x3605, 0x3605, false},
 		{0x7228, 0x3605, 0x3605, false},
