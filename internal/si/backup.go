@@ -13,7 +13,6 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // A read-only backup uses only verified normal entry combinations. Current
@@ -250,31 +249,13 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 	}
 	// Backup verifies the pinned blob before entering this transaction;
 	// the real read callback independently verifies it again.
-	if err := ops.idle(); err != nil {
-		return err
-	}
-
-	release, err := ops.lock()
+	c, err := identifyController(ctx, controllerOps{idle: ops.idle, lock: ops.lock, discover: ops.discover, open: ops.open, probe: ops.probe})
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer c.close()
 
-	a, err := ops.discover()
-	if err != nil {
-		return err
-	}
-
-	s, err := ops.open(a)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-
-	id, err := ops.probe(ctx, s)
-	if err != nil {
-		return err
-	}
+	a, s, id := c.at, c.session, c.id
 
 	if err = validateBackupIdentity(a, id); err != nil {
 		return err
@@ -288,8 +269,7 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 		fmt.Fprintln(messages, "Current GPA6 backup entry: exact frame tested on custom Main 7.2.2.8 under Linux; Main active binary cannot be identified by reported version alone. Windows hardware and factory Main entry not yet validated.")
 	}
 
-	now, err := ops.discover()
-	if err != nil || now != a {
+	if !c.stillAttached() {
 		return errors.New("USB attachment changed before read-only SI entry")
 	}
 
@@ -382,11 +362,11 @@ func Backup(ctx context.Context, loaderPath, output string, currentAllowed bool)
 	defer d.close()
 
 	return runBackup(ctx, blob, currentAllowed, backupOps{
-		idle:     device.EnsureIdle,
-		lock:     usb.Lock,
-		discover: device.Discover,
-		open:     device.Open,
-		probe:    device.Probe,
+		idle:     realController.idle,
+		lock:     realController.lock,
+		discover: realController.discover,
+		open:     realController.open,
+		probe:    realController.probe,
 		enter:    enterBR23ForBackup,
 		read:     readBackupLocked,
 		save:     d.save,

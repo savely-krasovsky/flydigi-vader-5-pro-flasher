@@ -10,7 +10,6 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
 // SwitchUsb 0x1f/02 is the legacy F5 SI command. Legacy packets place the
@@ -153,31 +152,13 @@ func Update(ctx context.Context, o UpdateOptions) error {
 	}
 	defer d.close()
 
-	if err := device.EnsureIdle(); err != nil {
-		return err
-	}
-
-	release, err := usb.Lock()
+	c, err := identifyController(ctx, realController)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer c.close()
 
-	a, err := device.Discover()
-	if err != nil {
-		return err
-	}
-
-	s, err := device.Open(a)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-
-	id, err := device.Probe(ctx, s)
-	if err != nil {
-		return err
-	}
+	a, s, id := c.at, c.session, c.id
 
 	if err := ValidateTransition(a, id, versionTarget, sameStockRestore); err != nil {
 		return err
@@ -188,8 +169,7 @@ func Update(ctx context.Context, o UpdateOptions) error {
 		return err
 	}
 
-	now, err := device.Discover()
-	if err != nil || now != a {
+	if !c.stillAttached() {
 		return errors.New("USB attachment changed before mode switch")
 	}
 
