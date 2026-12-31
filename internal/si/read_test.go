@@ -23,6 +23,9 @@ func TestOpenNORIdentityWhitelist(t *testing.T) {
 	}{
 		{"original batch", [2]byte{0xfc, 0x0a}, 3, 0xcd7113, 16, true},
 		{"first batch", [2]byte{0xfc, 0x0a}, 3, 0xcd7013, 16, true},
+		{"issue 8 chip", [2]byte{0xfc, 0x0a}, 3, 0x856013, 16, true},
+		{"its neighboring ID", [2]byte{0xfc, 0x0a}, 3, 0x856113, 16, false},
+		{"its vendor with another size", [2]byte{0xfc, 0x0a}, 3, 0x856014, 16, false},
 		{"unverified neighboring ID", [2]byte{0xfc, 0x0a}, 3, 0xcd7213, 16, false},
 		{"nonzero high byte", [2]byte{0xfc, 0x0a}, 3, 0x01cd7013, 16, false},
 		{"wrong opcode", [2]byte{0xfc, 0x14}, 3, 0xcd7013, 16, false},
@@ -71,7 +74,7 @@ func TestOpenReadSimulation(t *testing.T) {
 
 	mem := make([]byte, len(blob))
 
-	for _, flashID := range []uint32{0xcd7113, 0xcd7013, 0xcd7213} {
+	for _, flashID := range []uint32{0xcd7113, 0xcd7013, 0x856013, 0xcd7213} {
 		for _, injected := range []int{0, 1, 2, 45, 50, 2100} {
 			n := 0
 			phase := 0

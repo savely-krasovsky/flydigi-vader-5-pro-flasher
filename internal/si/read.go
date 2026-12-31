@@ -57,9 +57,11 @@ func verifyOpenLoader(blob []byte) error {
 	return nil
 }
 
-// Only the two exact NOR identities observed with the pinned BR23 loader and
+// Only the exact NOR identities observed with the pinned BR23 loader and
 // validated factory SI layouts are accepted.  First-batch controller reports
-// raw 13 70 cd 00; the originally supported batch reports 13 71 cd 00.
+// raw 13 70 cd 00; the originally supported batch reports 13 71 cd 00. A
+// controller with raw 13 60 85 00 was backed up and updated on Windows with
+// this check patched out (issue #8). All three report 512 KiB.
 // This does not relax the loader checksum, physical flash size, source digest,
 // target image, readback or transport guards.
 func validateNORIdentity(reply []byte) error {
@@ -68,7 +70,7 @@ func validateNORIdentity(reply []byte) error {
 	}
 
 	id := le.Uint32(reply[4:8])
-	if !bytes.Equal(reply[:2], []byte{0xfc, 0x0a}) || reply[2] != 3 || (id != 0xcd7113 && id != 0xcd7013) {
+	if !bytes.Equal(reply[:2], []byte{0xfc, 0x0a}) || reply[2] != 3 || (id != 0xcd7113 && id != 0xcd7013 && id != 0x856013) {
 		return fmt.Errorf("unexpected target flash type or ID: opcode %x, type %d, ID %#08x (raw %x)", reply[:2], reply[2], id, reply[4:8])
 	}
 
