@@ -3,7 +3,6 @@ package si
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"testing"
@@ -185,71 +184,19 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 				initial[tc.alter] ^= 1
 			}
 
-			storage := bytes.Clone(initial)
-			ram := make([]byte, len(blob))
-			armed, writes, confirmCount := false, 0, 0
+			l := newFakeLoader(t, bytes.Clone(initial))
+			l.Blob = blob
+			storage, confirmCount := l.Flash, 0
 
 			var saved []byte
 
-			access := func(_ context.Context, _ string, action deviceAction) error {
-				return action(func(_ context.Context, out bool, c [16]byte, b []byte) error {
-					if err := validateCommand(out, c, b, armed); err != nil {
-						t.Fatal(err)
-					}
+			access := fakeAccess(l, func(v bool) {
+				if !v && l.Armed && tc.damageTail {
+					storage[firmware.SIFlashSize] ^= 1
+				}
 
-					pos := binary.BigEndian.Uint32(c[2:6])
-					switch op := binary.BigEndian.Uint16(c[:2]); op {
-					case 0xfb06:
-						copy(ram[pos-loaderAddress:], b)
-					case 0xfd07:
-						copy(b, ram[pos-loaderAddress:])
-					case 0xfb08:
-						b[0], b[1] = 0xfb, 0x08
-					case 0xfc0a:
-						b[0], b[1], b[2] = 0xfc, 0x0a, 3
-						le.PutUint32(b[4:8], 0xcd7013)
-					case 0xfc14:
-						b[0], b[1] = 0xfc, 0x14
-						binary.BigEndian.PutUint32(b[2:6], 256)
-					case 0xfd05:
-						copy(b, storage[pos:pos+uint32(len(b))])
-					case 0xfb01:
-						if pos+sectorSize > firmware.SIFlashSize {
-							t.Fatal("erase outside validated code range")
-						}
-
-						writes++
-
-						copy(storage[pos:pos+sectorSize], bytes.Repeat([]byte{0xff}, sectorSize))
-
-						b[0], b[1] = 0xfb, 0x01
-					case 0xfb04:
-						if pos+uint32(len(b)) > firmware.SIFlashSize {
-							t.Fatal("write outside validated code range")
-						}
-
-						writes++
-
-						for i, v := range b {
-							if storage[int(pos)+i]&v != v {
-								t.Fatal("illegal NOR program")
-							}
-
-							storage[int(pos)+i] &= v
-						}
-					default:
-						t.Fatal("unexpected command", op)
-					}
-
-					return nil
-				}, func(v bool) {
-					if !v && armed && tc.damageTail {
-						storage[firmware.SIFlashSize] ^= 1
-					}
-
-					armed = v
-				}, func() error { return nil })
-			}
+				l.Enable(v)
+			}, nil)
 
 			job := flashJob{sourceVersion: source, loader: blob, target: target, payload: want,
 				save: func(b []byte) error { saved = bytes.Clone(b); return nil },
@@ -269,23 +216,23 @@ func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
 			}
 
 			err := job.run(context.Background(), "mock", access, retryablePrewriteRead)
-			if (err == nil) != tc.wantSuccess || !bytes.Equal(saved, initial) || armed {
-				t.Fatalf("err=%v backup=%t armed=%t", err, bytes.Equal(saved, initial), armed)
+			if (err == nil) != tc.wantSuccess || !bytes.Equal(saved, initial) || l.Armed {
+				t.Fatalf("err=%v backup=%t armed=%t", err, bytes.Equal(saved, initial), l.Armed)
 			}
 
 			if tc.wantSuccess {
-				if confirmCount != 1 || writes == 0 || !bytes.Equal(storage[:firmware.SIFlashSize], want) ||
+				if confirmCount != 1 || l.Writes == 0 || !bytes.Equal(storage[:firmware.SIFlashSize], want) ||
 					!bytes.Equal(storage[firmware.SIFlashSize:], initial[firmware.SIFlashSize:]) {
 					t.Fatal("wrong target or protected tail")
 				}
 			} else if tc.damageTail {
 				var refusal *preWriteRefusal
-				if writes == 0 || errors.As(err, &refusal) {
+				if l.Writes == 0 || errors.As(err, &refusal) {
 					t.Fatal("postflight failure misclassified", err)
 				}
 			} else {
-				if writes != 0 || (tc.alter >= 0 && confirmCount != 0) {
-					t.Fatal("refusal reached confirmation or writes", confirmCount, writes)
+				if l.Writes != 0 || (tc.alter >= 0 && confirmCount != 0) {
+					t.Fatal("refusal reached confirmation or writes", confirmCount, l.Writes)
 				}
 			}
 		})

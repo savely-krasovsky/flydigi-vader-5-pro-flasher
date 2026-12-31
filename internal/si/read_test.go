@@ -3,13 +3,13 @@ package si
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestOpenNORIdentityWhitelist(t *testing.T) {
@@ -72,61 +72,27 @@ func TestOpenReadSimulation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mem := make([]byte, len(blob))
+	// Each page reads back as its own number.
+	flash := make([]byte, physicalFlashSize)
+	for i := range flash {
+		flash[i] = byte(i >> 8)
+	}
 
 	for _, flashID := range []uint32{0xcd7113, 0xcd7013, 0x856013, 0xcd7213} {
 		for _, injected := range []int{0, 1, 2, 45, 50, 2100} {
-			n := 0
-			phase := 0
-
-			data, err := readPhysicalFlash(context.Background(), blob, func(_ context.Context, out bool, c [16]byte, b []byte) error {
-				n++
-				if n == injected {
-					return errors.New("injected failure")
+			l := newFakeLoader(t, flash)
+			l.Blob, l.ID = blob, flashID
+			l.Before = func(c testkit.SICommand, _ []byte) (bool, error) {
+				if c.N == injected {
+					return true, errors.New("injected failure")
 				}
 
-				op := binary.BigEndian.Uint16(c[:2])
-				a := binary.BigEndian.Uint32(c[2:6])
+				return false, nil
+			}
 
-				switch op {
-				case 0xfb06, 0xfd07:
-					if phase != 0 || a < loaderAddress || a+512 > loaderAddress+uint32(len(blob)) || len(b) != 512 {
-						t.Fatal("invalid loader RAM command")
-					}
+			data, err := readPhysicalFlash(context.Background(), blob, l.Exchange)
+			n := l.Calls
 
-					offset := a - loaderAddress
-					if out {
-						copy(mem[offset:offset+512], b)
-					} else {
-						copy(b, mem[offset:offset+512])
-					}
-				case 0xfb08:
-					if phase != 0 || !bytes.Equal(mem, blob) || out || a != loaderAddress {
-						t.Fatal("unverified jump")
-					}
-
-					phase = 1
-					b[0], b[1] = 0xfb, 0x08
-				case 0xfc0a:
-					b[0], b[1], b[2] = 0xfc, 0x0a, 3
-					le.PutUint32(b[4:8], flashID)
-				case 0xfc14:
-					b[0], b[1] = 0xfc, 0x14
-					binary.BigEndian.PutUint32(b[2:6], 256)
-				case 0xfd05:
-					if phase != 1 || out || a+256 > physicalFlashSize || len(b) != 256 {
-						t.Fatal("out of range flash read")
-					}
-
-					for i := range b {
-						b[i] = byte(a >> 8)
-					}
-				default:
-					t.Fatalf("unexpected opcode %#x", op)
-				}
-
-				return nil
-			})
 			if flashID == 0xcd7213 && (injected == 0 || injected > 46) {
 				if err == nil || n != 22*2+2 {
 					t.Fatalf("unknown NOR ID allowed subsequent commands: %d %v", n, err)

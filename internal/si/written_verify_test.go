@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestWrittenExpectedStock(t *testing.T) {
@@ -78,61 +78,46 @@ func TestWrittenReadOnlyVerification(t *testing.T) {
 		reads                                           int
 	}{{name: "verified", ok: true, reads: 2048}, {name: "read retry", transient: true, ok: true, reads: 2049}, {name: "repeat failure", transient: true, again: true, reads: 2}, {name: "tail differs", mismatch: true, reads: 2048}, {name: "wrong loader", wrongLoader: true}, {name: "detach", transient: true, detach: true, reads: 1}} {
 		t.Run(tc.name, func(t *testing.T) {
-			reads := 0
-			access := func(_ context.Context, l string, action deviceAction) error {
-				if l != "original" {
+			l := newFakeLoader(t, expected)
+			l.ReadOnly = true
+
+			if tc.wrongLoader {
+				l.ID = 0xcd7213
+			}
+
+			l.Before = func(c testkit.SICommand, _ []byte) (bool, error) {
+				if c.Op == 0xfd05 && tc.transient && (l.Reads == 1 || (tc.again && l.Reads == 2)) {
+					return true, transient
+				}
+
+				return false, nil
+			}
+			l.After = func(c testkit.SICommand, b []byte) error {
+				if c.Op == 0xfd05 && tc.mismatch && c.Addr == physicalFlashSize-256 {
+					b[0] ^= 1
+				}
+
+				return nil
+			}
+
+			attached := fakeAccess(l, nil, func() error {
+				if tc.detach && l.Reads > 0 {
+					return errors.New("attachment lost")
+				}
+
+				return nil
+			})
+			access := func(ctx context.Context, location string, action deviceAction) error {
+				if location != "original" {
 					t.Fatal("wrong port")
 				}
 
-				return action(func(_ context.Context, out bool, c [16]byte, b []byte) error {
-					if out {
-						t.Fatal("write")
-					}
-
-					op := binary.BigEndian.Uint16(c[:2])
-					pos := binary.BigEndian.Uint32(c[2:6])
-
-					switch op {
-					case 0xfc0a:
-						b[0], b[1], b[2] = 0xfc, 0x0a, 3
-
-						id := uint32(0xcd7013)
-						if tc.wrongLoader {
-							id = 0xcd7213
-						}
-
-						le.PutUint32(b[4:8], id)
-					case 0xfc14:
-						b[0], b[1] = 0xfc, 0x14
-						binary.BigEndian.PutUint32(b[2:6], 256)
-					case 0xfd05:
-						reads++
-						if tc.transient && (reads == 1 || (tc.again && reads == 2)) {
-							return transient
-						}
-
-						copy(b, expected[pos:pos+256])
-
-						if tc.mismatch && pos == physicalFlashSize-256 {
-							b[0] ^= 1
-						}
-					default:
-						t.Fatalf("forbidden opcode %#x", op)
-					}
-
-					return nil
-				}, func(v bool) { t.Fatal("write-enable invoked") }, func() error {
-					if tc.detach && reads > 0 {
-						return errors.New("attachment lost")
-					}
-
-					return nil
-				})
+				return attached(ctx, location, action)
 			}
 
 			err := verifyWrittenWith(context.Background(), "original", expected, access, func(err error) bool { return errors.Is(err, transient) })
-			if (err == nil) != tc.ok || reads != tc.reads {
-				t.Fatal(err, reads)
+			if (err == nil) != tc.ok || l.Reads != tc.reads {
+				t.Fatal(err, l.Reads)
 			}
 		})
 	}

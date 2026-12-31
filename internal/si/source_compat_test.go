@@ -3,13 +3,13 @@ package si
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"testing"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func compatTestPayload(t *testing.T) ([]byte, []byte) {
@@ -211,64 +211,20 @@ func runCompatibleMock(t *testing.T, same bool) {
 				copy(initial, ref)
 			}
 
-			storage := bytes.Clone(initial)
-			ram := make([]byte, len(blob))
-			writes, confirmCount := 0, 0
-			enabled := false
+			l := newFakeLoader(t, bytes.Clone(initial))
+			l.Blob = blob
+			l.After = func(c testkit.SICommand, _ []byte) error {
+				if c.Op == 0xfb01 && tc.fail {
+					return errors.New("synthetic uncertain erase response")
+				}
+
+				return nil
+			}
+			storage, confirmCount := l.Flash, 0
 
 			var saved []byte
 
-			access := func(ctx context.Context, location string, action deviceAction) error {
-				return action(func(ctx context.Context, out bool, c [16]byte, b []byte) error {
-					if err := validateCommand(out, c, b, enabled); err != nil {
-						t.Fatal(err)
-					}
-
-					op := binary.BigEndian.Uint16(c[:2])
-					pos := binary.BigEndian.Uint32(c[2:6])
-
-					switch op {
-					case 0xfb06:
-						copy(ram[pos-loaderAddress:], b)
-					case 0xfd07:
-						copy(b, ram[pos-loaderAddress:])
-					case 0xfb08:
-						b[0], b[1] = 0xfb, 0x08
-					case 0xfc0a:
-						b[0], b[1], b[2] = 0xfc, 0x0a, 3
-						le.PutUint32(b[4:8], 0xcd7013)
-					case 0xfc14:
-						b[0], b[1] = 0xfc, 0x14
-						binary.BigEndian.PutUint32(b[2:6], 256)
-					case 0xfd05:
-						copy(b, storage[pos:pos+uint32(len(b))])
-					case 0xfb01:
-						writes++
-
-						copy(storage[pos:pos+sectorSize], bytes.Repeat([]byte{0xff}, sectorSize))
-
-						b[0], b[1] = 0xfb, 0x01
-
-						if tc.fail {
-							return errors.New("synthetic uncertain erase response")
-						}
-					case 0xfb04:
-						writes++
-
-						for i, v := range b {
-							if storage[int(pos)+i]&v != v {
-								t.Fatal("illegal NOR program")
-							}
-
-							storage[int(pos)+i] &= v
-						}
-					default:
-						t.Fatal("unexpected op", op)
-					}
-
-					return nil
-				}, func(v bool) { enabled = v }, func() error { return nil })
-			}
+			access := fakeAccess(l, nil, nil)
 
 			var reference []byte
 			if tc.allow {
@@ -286,13 +242,13 @@ func runCompatibleMock(t *testing.T, same bool) {
 				confirm: func(*firmware.Image) error { confirmCount++; return nil },
 			}.run(context.Background(), "mock port", access, retryablePrewriteRead)
 			if (err == nil) != tc.success || !bytes.Equal(saved, initial) || !bytes.Equal(storage[firmware.SIFlashSize:], initial[firmware.SIFlashSize:]) {
-				t.Fatalf("err=%v writes=%d confirmed=%d", err, writes, confirmCount)
+				t.Fatalf("err=%v writes=%d confirmed=%d", err, l.Writes, confirmCount)
 			}
 
 			var refusal *preWriteRefusal
 
 			if tc.noop {
-				if writes != 0 || confirmCount != 0 || !errors.Is(err, errAlreadyFactory) || !bytes.Equal(storage, initial) {
+				if l.Writes != 0 || confirmCount != 0 || !errors.Is(err, errAlreadyFactory) || !bytes.Equal(storage, initial) {
 					t.Fatal("no-op attempted modification", err)
 				}
 
@@ -304,14 +260,14 @@ func runCompatibleMock(t *testing.T, same bool) {
 					t.Fatal("no-op return not verified", err, resets, waits)
 				}
 			} else if !tc.allow {
-				if writes != 0 || confirmCount != 0 || !errors.As(err, &refusal) {
+				if l.Writes != 0 || confirmCount != 0 || !errors.As(err, &refusal) {
 					t.Fatal("implicit variant reached write or confirm", err)
 				}
 			} else if tc.fail {
-				if writes != 1 || confirmCount != 1 || errors.As(err, &refusal) {
+				if l.Writes != 1 || confirmCount != 1 || errors.As(err, &refusal) {
 					t.Fatal("post-write failure erroneously safe", err)
 				}
-			} else if writes <= 1 || confirmCount != 1 || !bytes.Equal(storage[:firmware.SIFlashSize], want) {
+			} else if l.Writes <= 1 || confirmCount != 1 || !bytes.Equal(storage[:firmware.SIFlashSize], want) {
 				t.Fatal("factory target mismatch")
 			}
 		})

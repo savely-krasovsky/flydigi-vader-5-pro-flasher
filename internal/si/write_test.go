@@ -3,12 +3,12 @@ package si
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"testing"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestOpenWriteGuard(t *testing.T) {
@@ -85,42 +85,23 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 	}
 
 	for _, fail := range []int{0, 1, 2, 18, 30, 100, 1000, 2000, 3000, 3500} {
-		storage := bytes.Clone(source)
-		n := 0
-
-		err := executePlan(context.Background(), func(_ context.Context, out bool, c [16]byte, b []byte) error {
-			n++
-
-			if err := validateCommand(out, c, b, true); err != nil {
-				t.Fatal(err)
-			}
-
-			if n == fail {
-				return errors.New("injected hardware transport failure")
-			}
-
-			addr := int(binary.BigEndian.Uint32(c[2:6]))
-			switch binary.BigEndian.Uint16(c[:2]) {
-			case 0xfb01:
-				copy(storage[addr:addr+4096], bytes.Repeat([]byte{0xff}, 4096))
-
-				b[0], b[1] = 0xfb, 0x01
-			case 0xfb04:
-				for i, v := range b {
-					if storage[addr+i]&v != v {
-						t.Fatal("program attempted 0->1 without erase")
-					}
-
-					storage[addr+i] &= v
-				}
-			case 0xfd05:
-				copy(b, storage[addr:addr+len(b)])
-			default:
+		l := newFakeLoader(t, bytes.Clone(source))
+		l.Armed = true
+		l.Before = func(c testkit.SICommand, _ []byte) (bool, error) {
+			if c.Op != 0xfb01 && c.Op != 0xfb04 && c.Op != 0xfd05 {
 				t.Fatal("unexpected physical opcode")
 			}
 
-			return nil
-		}, source, target)
+			if c.N == fail {
+				return true, errors.New("injected hardware transport failure")
+			}
+
+			return false, nil
+		}
+
+		err := executePlan(context.Background(), l.Exchange, source, target)
+		storage, n := l.Flash, l.Calls
+
 		if !bytes.Equal(storage[firmware.SIFlashSize:], source[firmware.SIFlashSize:]) {
 			t.Fatal("protected tail changed")
 		}
