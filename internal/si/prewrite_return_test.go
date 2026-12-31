@@ -67,7 +67,7 @@ func TestRefusalRecovery(t *testing.T) {
 
 				return nil
 			})
-			if err == nil || resets != tc.count || waits != tc.count || strings.Contains(err.Error(), "original controller returned unchanged") != tc.recovered {
+			if err == nil || resets != tc.count || waits != tc.count || strings.Contains(err.Error(), "the controller is back unchanged") != tc.recovered {
 				t.Fatalf("err=%v resets=%d waits=%d", err, resets, waits)
 			}
 		})

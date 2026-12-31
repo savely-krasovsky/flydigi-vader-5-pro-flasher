@@ -48,7 +48,13 @@ func sgTransport(fd int, check func() error, writes *bool) exchange {
 		// an echoed opcode or a readback.
 		if h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 || h.info&1 != 0 ||
 			(h.residual != 0 && h.residual != int32(len(data))) {
-			return fmt.Errorf("SI transport failure: status %d host %d driver %d resid %d", h.status, h.hostStatus, h.driverStatus, h.residual)
+			return fmt.Errorf(
+				"SI transport failure: status %d host %d driver %d resid %d",
+				h.status,
+				h.hostStatus,
+				h.driverStatus,
+				h.residual,
+			)
 		}
 
 		return check()

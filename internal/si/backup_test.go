@@ -272,7 +272,7 @@ func TestBackupTransaction(t *testing.T) {
 				t.Fatalf("got %v %v want %v", log, err, tc.want)
 			}
 
-			if tc.fail == "save" && !strings.Contains(err.Error(), "no flash write") {
+			if tc.fail == "save" && !strings.Contains(err.Error(), "nothing was written to flash") {
 				t.Fatal(err)
 			}
 		})

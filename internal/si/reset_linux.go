@@ -31,7 +31,7 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		}
 
 		if err := validateNORIdentity(reply); err != nil {
-			return fmt.Errorf("%w; not the verified running BR23 RAM loader; no reset sent", err)
+			return fmt.Errorf("%w; this is not the expected SI loader, no restart was requested", err)
 		}
 
 		if err := xfer(ctx, false, loaderCDB(opBufferSize, 0, 0, nil), reply); err != nil {
@@ -39,7 +39,7 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		}
 
 		if !bytes.Equal(reply[:2], []byte{0xfc, 0x14}) {
-			return errors.New("unexpected loader response; no reset sent")
+			return errors.New("unexpected loader reply; no restart was requested")
 		}
 
 		if err := ctx.Err(); err != nil {
@@ -53,10 +53,16 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		cdb := loaderCDB(opRunApp, 1, 0, nil)
 		h, err := sgExchange(fd, false, cdb[:], reply)
 
-		fmt.Fprintln(messages, "Requested the public BR23 loader to run its existing app; no flash write. Verify USB re-enumeration and version.")
+		fmt.Fprintln(messages, "Asked the SI loader to start the firmware.")
 
 		if err != nil || h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 {
-			return fmt.Errorf("reset response interrupted: %v, status %d host %d driver %d; do not retry before checking USB", err, h.status, h.hostStatus, h.driverStatus)
+			return fmt.Errorf(
+				"the restart request was interrupted: %v, status %d host %d driver %d",
+				err,
+				h.status,
+				h.hostStatus,
+				h.driverStatus,
+			)
 		}
 
 		return nil

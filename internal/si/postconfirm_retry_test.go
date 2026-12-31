@@ -31,9 +31,9 @@ func TestPostConfirmExactSourceRetry(t *testing.T) {
 		{name: "single complete pass", ok: true, passes: 1},
 		{name: "one transient then full restart", first: true, ok: true, passes: 2},
 		{name: "repeat transient", first: true, second: true, passes: 2, msg: "first error"},
-		{name: "changed data", changed: true, passes: 1, msg: "physical bytes differ"},
-		{name: "untouched byte", partial: true, passes: 1, msg: "physical bytes differ"},
-		{name: "changed NOR after transient", first: true, norChange: true, passes: 1, msg: "NOR identity"},
+		{name: "changed data", changed: true, passes: 1, msg: "the flash differs from the backup"},
+		{name: "untouched byte", partial: true, passes: 1, msg: "the flash differs from the backup"},
+		{name: "changed NOR after transient", first: true, norChange: true, passes: 1, msg: "another flash chip"},
 		{name: "lost attachment", first: true, detach: true, passes: 1, msg: "attachment"},
 		{name: "cancel", first: true, cancel: true, passes: 1, msg: "context canceled"},
 	} {
@@ -200,7 +200,7 @@ func TestPostConfirmFullTransactionRetry(t *testing.T) {
 				if l.Writes == 0 || !bytes.Equal(storage[:firmware.SIFlashSize], want) || !bytes.Equal(storage[firmware.SIFlashSize:], before[firmware.SIFlashSize:]) {
 					t.Fatal("target mismatch")
 				}
-			} else if l.Writes != 0 || !strings.Contains(err.Error(), "no flash erase/program") {
+			} else if l.Writes != 0 || !strings.Contains(err.Error(), "nothing was written to flash") {
 				t.Fatal("unexpected mutation or diagnostic", l.Writes, err)
 			}
 		})

@@ -110,7 +110,7 @@ func executePlan(ctx context.Context, xfer exchange, original, target []byte) er
 			}
 
 			if !bytes.Equal(after, bytes.Repeat([]byte{0xff}, sectorSize)) {
-				return 0, errors.New("sector did not erase exactly")
+				return 0, errors.New("the erased sector is not blank")
 			}
 
 			if firstErase {
@@ -121,7 +121,7 @@ func executePlan(ctx context.Context, xfer exchange, original, target []byte) er
 					}
 
 					if !bytes.Equal(got, original[neighbor:neighbor+sectorSize]) {
-						return 0, errors.New("neighboring sector changed unexpectedly")
+						return 0, errors.New("a neighboring sector changed")
 					}
 				}
 
@@ -145,7 +145,7 @@ func executePlan(ctx context.Context, xfer exchange, original, target []byte) er
 				}
 
 				if !bytes.Equal(got, page) {
-					return 0, fmt.Errorf("page readback mismatch at %#x", addr)
+					return 0, fmt.Errorf("the page at %#x reads back differently", addr)
 				}
 			}
 

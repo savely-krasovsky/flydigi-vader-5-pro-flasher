@@ -29,9 +29,9 @@ func TestLoaderStartGuards(t *testing.T) {
 		jumped bool
 		msg    string
 	}{
-		{"first block reads back wrong", 0xfd07, 1, 2, false, "RAM loader readback mismatch"},
-		{"last block reads back wrong", 0xfd07, blocks, 2 * blocks, false, "RAM loader readback mismatch"},
-		{"jump not acknowledged", 0xfb08, 1, 2*blocks + 1, true, "unexpected RAM loader jump response"},
+		{"first block reads back wrong", 0xfd07, 1, 2, false, "the loader reads back differently"},
+		{"last block reads back wrong", 0xfd07, blocks, 2 * blocks, false, "the loader reads back differently"},
+		{"jump not acknowledged", 0xfb08, 1, 2*blocks + 1, true, "unexpected reply to the loader start"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newFakeLoader(t, make([]byte, physicalFlashSize))
@@ -113,19 +113,19 @@ func TestWriterStopsOnBadReadback(t *testing.T) {
 		}, "unexpected sector erase response"},
 		{"sector not blank after erase", func(_ *testkit.SILoader, c, last testkit.SICommand) bool {
 			return c.Op == 0xfd05 && last.Op == 0xfb01 && c.Addr == last.Addr
-		}, "sector did not erase exactly"},
+		}, "the erased sector is not blank"},
 		{"last page of the sector not blank", func(_ *testkit.SILoader, c, last testkit.SICommand) bool {
 			return c.Op == 0xfd05 && last.Op == 0xfb01 && c.Addr == last.Addr+sectorSize-256
-		}, "sector did not erase exactly"},
+		}, "the erased sector is not blank"},
 		{"neighbor changed by the first erase", func(l *testkit.SILoader, c, last testkit.SICommand) bool {
 			return c.Op == 0xfd05 && last.Op == 0xfb01 && l.Writes == 1 && c.Addr == 2*sectorSize
-		}, "neighboring sector changed unexpectedly"},
+		}, "a neighboring sector changed"},
 		{"page reads back wrong", func(_ *testkit.SILoader, c, last testkit.SICommand) bool {
 			return c.Op == 0xfd05 && last.Op == 0xfb04 && c.Addr == last.Addr
-		}, "page readback mismatch"},
+		}, "reads back differently"},
 		{"later page reads back wrong", func(l *testkit.SILoader, c, last testkit.SICommand) bool {
 			return c.Op == 0xfd05 && last.Op == 0xfb04 && c.Addr == last.Addr && l.Writes > 40
-		}, "page readback mismatch"},
+		}, "reads back differently"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newFakeLoader(t, bytes.Clone(source))

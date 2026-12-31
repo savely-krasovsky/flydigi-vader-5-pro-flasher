@@ -91,7 +91,7 @@ func TestSICompatibleDryRun(t *testing.T) {
 	}
 
 	img := &firmware.Image{Target: firmware.SI, Digest: testkit.SIDigest(0x3605)}
-	if err := Run(t.Context(), img, Options{SICompatibleLightingSource: true}); err == nil || !strings.Contains(err.Error(), "reference") {
+	if err := Run(t.Context(), img, Options{SICompatibleLightingSource: true}); err == nil || !strings.Contains(err.Error(), "--source") {
 		t.Fatal("missing exact source reference not refused before discovery", err)
 	}
 }

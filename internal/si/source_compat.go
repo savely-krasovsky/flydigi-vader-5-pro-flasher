@@ -32,7 +32,7 @@ func CompatibleSourceReference(path string, versionSource uint16, allowed bool) 
 	}
 
 	if versionSource != firmware.SI3605 || path == "" {
-		return nil, errors.New("compatible lighting source requires exact stock SI 3.6.0.5 reference --source and stock 3.5.1.8 or stock 3.6.0.5 target")
+		return nil, errors.New("a lighting-only source needs the factory SI 3.6.0.5 image as --source and factory 3.5.1.8 or 3.6.0.5 as the target")
 	}
 
 	img, err := firmware.Read(path)
@@ -118,14 +118,14 @@ func validateCompatibleLighting(before, reference []byte) error {
 
 	if !bytes.Equal(before[:areaBase3605], reference[:areaBase3605]) ||
 		!bytes.Equal(before[firmware.SIFlashSize-16:firmware.SIFlashSize], reference[firmware.SIFlashSize-16:]) {
-		return errors.New("SI boot or physical factory marker differs")
+		return errors.New("the boot code or the marker differs from factory SI 3.6.0.5")
 	}
 	// Between the firmware and the settings area at 0x7c000 the flash must
 	// be blank. The settings themselves are not looked at: they are kept as
 	// they are.
 	for _, b := range before[firmware.SIFlashSize:vmStart3605] {
 		if b != 0xff {
-			return errors.New("unexpected data outside declared code/VM range")
+			return errors.New("unexpected data between the firmware and the settings area")
 		}
 	}
 
@@ -151,7 +151,10 @@ func validateCompatibleLighting(before, reference []byte) error {
 			continue
 		}
 
-		return fmt.Errorf("SI source contains non-palette change at physical offset %#x", areaBase3605+i)
+		return fmt.Errorf(
+			"the installed SI differs from the factory one outside the colors, at flash offset %#x",
+			areaBase3605+i,
+		)
 	}
 
 	return nil

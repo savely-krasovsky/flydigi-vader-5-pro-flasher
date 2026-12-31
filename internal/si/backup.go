@@ -23,7 +23,12 @@ func validateBackupIdentity(at device.Attachment, id device.Identity) error {
 
 	current := id.Main == mainCurrent && id.SI == firmware.SI3605
 	if at.Location == "" || at.Kind != firmware.RF || id.Version != rfVersion || (!legacy && !current) {
-		return fmt.Errorf("SI backup requires wired F5 with RF 1.0.4.8, Main 7.1.5.4 with SI 3.5.1.7/3.5.1.8/3.6.0.5, or Main 7.2.2.8 with SI 3.6.0.5; got %s/%s/%s", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
+		return fmt.Errorf(
+			"SI backup needs a wired controller with RF 1.0.4.8 and either Main 7.1.5.4 with SI 3.5.1.7, 3.5.1.8 or 3.6.0.5, or Main 7.2.2.8 with SI 3.6.0.5; got Main %s, SI %s, RF %s",
+			firmware.FormatVersion(id.Main),
+			firmware.FormatVersion(id.SI),
+			firmware.FormatVersion(id.Version),
+		)
 	}
 
 	return nil
@@ -33,7 +38,7 @@ func validateBackupIdentity(at device.Attachment, id device.Identity) error {
 // with the identity it had: a backup changes nothing.
 func verifyBackupReturn(before, after device.Attachment, old, id device.Identity) error {
 	if before.Location != after.Location || before.Kind != firmware.RF || after.Kind != firmware.RF || old != id {
-		return errors.New("returned port, board identity, firmware version or RF CRC changed after SI backup")
+		return errors.New("the controller came back changed after the SI backup: another port, board, version or RF CRC")
 	}
 
 	return nil
@@ -48,7 +53,7 @@ func waitBackupReturn(ctx context.Context, before device.Attachment, old device.
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("normal return verification cancelled: %w", err)
+			return fmt.Errorf("cancelled while waiting for the controller: %w", err)
 		}
 
 		at, err := device.Discover()
@@ -60,11 +65,20 @@ func waitBackupReturn(ctx context.Context, before device.Attachment, old device.
 
 				if err == nil {
 					if id.UID != old.UID {
-						return errors.New("different board returned; stop")
+						return errors.New("another board came back")
 					}
 
 					if err = verifyBackupReturn(before, at, old, id); err == nil {
-						fmt.Fprintf(messages, "Original controller returned at %s: Main %s, SI %s, RF %s, CRC %08x unchanged.\n", at.Location, firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version), id.CRC)
+						fmt.Fprintf(
+							messages,
+							"The controller is back at %s unchanged: Main %s, SI %s, RF %s, CRC %08x.\n",
+							at.Location,
+							firmware.FormatVersion(id.Main),
+							firmware.FormatVersion(id.SI),
+							firmware.FormatVersion(id.Version),
+							id.CRC,
+						)
+
 						return nil
 					}
 				}
@@ -79,7 +93,11 @@ func waitBackupReturn(ctx context.Context, before device.Attachment, old device.
 
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("could not verify original controller after backup reset: %w (last check: %v)", ctx.Err(), last)
+			return fmt.Errorf(
+				"the controller did not come back after the restart: %w (last check: %v)",
+				ctx.Err(),
+				last,
+			)
 		case <-time.After(time.Second):
 		}
 	}
@@ -98,7 +116,7 @@ type backupDestination struct {
 // directory does not support hard links.
 func prepareBackupDestination(path string) (*backupDestination, error) {
 	if path == "" {
-		return nil, errors.New("new private SI backup destination required")
+		return nil, errors.New("a path for the new SI backup is required")
 	}
 
 	path, err := filepath.Abs(path)
@@ -107,7 +125,7 @@ func prepareBackupDestination(path string) (*backupDestination, error) {
 	}
 
 	if _, err = os.Lstat(path); !os.IsNotExist(err) {
-		return nil, errors.New("backup destination already exists or could not be checked")
+		return nil, errors.New("the backup file already exists or cannot be checked")
 	}
 
 	temp, err := os.CreateTemp(filepath.Dir(path), ".si-backup-partial-*")
@@ -120,12 +138,12 @@ func prepareBackupDestination(path string) (*backupDestination, error) {
 	link := dest.temp + ".link-check"
 	if err = os.Link(dest.temp, link); err != nil {
 		dest.close()
-		return nil, fmt.Errorf("backup directory must support exclusive atomic publication: %w", err)
+		return nil, fmt.Errorf("the backup directory does not support hard links: %w", err)
 	}
 
 	if err = os.Remove(link); err != nil {
 		dest.close()
-		return nil, fmt.Errorf("remove backup preflight link: %w", err)
+		return nil, fmt.Errorf("remove the hard link test file: %w", err)
 	}
 
 	return dest, nil
@@ -143,7 +161,7 @@ func (d *backupDestination) close() {
 // save writes the backup, reads it back and publishes it under its final name.
 func (d *backupDestination) save(data []byte) error {
 	if len(data) != physicalFlashSize {
-		return errors.New("backup must be exactly 512 KiB")
+		return errors.New("the backup must be exactly 512 KiB")
 	}
 
 	n, err := d.file.Write(data)
@@ -167,16 +185,16 @@ func (d *backupDestination) save(data []byte) error {
 
 	back, err := os.ReadFile(d.temp)
 	if err != nil || !bytes.Equal(back, data) {
-		return errors.New("temporary backup readback mismatch")
+		return errors.New("the temporary backup file reads back differently")
 	}
 
 	if err = os.Link(d.temp, d.path); err != nil {
-		return fmt.Errorf("publish private backup without overwrite: %w", err)
+		return fmt.Errorf("publish the backup: %w", err)
 	}
 
 	back, err = os.ReadFile(d.path)
 	if err != nil || !bytes.Equal(back, data) {
-		return errors.New("published backup readback mismatch; do not use it")
+		return errors.New("the saved backup reads back differently; do not use it")
 	}
 
 	return nil
@@ -272,72 +290,102 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 
 	if id.Main == mainCurrent {
 		if !currentAllowed {
-			return errors.New("current Main 7.2.2.8 entry was validated on the custom preview only; re-run with --current-main only for that known combination")
+			return errors.New("entering BR23 mode from Main 7.2.2.8 was tested with the custom preview firmware only; pass --current-main to allow it")
 		}
 
-		fmt.Fprintln(messages, "Current GPA6 backup entry: exact frame tested on custom Main 7.2.2.8 under Linux; Main active binary cannot be identified by reported version alone. Windows hardware and factory Main entry not yet validated.")
+		fmt.Fprintln(
+			messages,
+			"Entering BR23 mode from Main 7.2.2.8: tested with the custom firmware on Linux only, not with the factory Main and not on Windows.",
+		)
 	}
 
 	if !ctrl.stillAttached() {
-		return errors.New("USB attachment changed before read-only SI entry")
+		return errors.New("the controller was reconnected before the switch to BR23 mode")
 	}
 
 	if err = ctx.Err(); err != nil {
 		return err
 	}
 
-	fmt.Fprintf(messages, "Verified original wired F5 at %s; entering BR23 for READ-ONLY backup. No flash erase or program.\n", at.Location)
+	fmt.Fprintf(
+		messages,
+		"Controller identified at %s. Switching the SI chip to BR23 mode for a read-only backup.\n",
+		at.Location,
+	)
 
 	if err = ops.enter(ctx, session, id); err != nil {
-		return fmt.Errorf("SI entry failed; no flash erase/program attempted; inspect the original port before recovery, do not retry blindly: %w", err)
+		return fmt.Errorf(
+			"the switch to BR23 mode failed; nothing was written to flash; check what is on the port before retrying: %w",
+			err,
+		)
 	}
 
 	session.Close()
 
 	if err = ctx.Err(); err != nil {
-		return fmt.Errorf("backup cancelled after entry; no flash write; inspect loader at original port: %w", err)
+		return fmt.Errorf(
+			"backup cancelled after the switch to BR23 mode; nothing was written to flash; the SI chip is still in BR23 mode: %w",
+			err,
+		)
 	}
 
 	readStart := time.Now()
 
 	before, err := ops.read(ctx, at.Location, blob)
 	if err != nil {
-		return fmt.Errorf("SI read failed; no flash write; do not reset blindly, check exact loader at original port: %w", err)
+		return fmt.Errorf(
+			"the SI read failed; nothing was written to flash; the SI chip is still in BR23 mode: %w",
+			err,
+		)
 	}
 
 	if len(before) != physicalFlashSize {
-		return errors.New("SI read returned invalid size; no flash write, no backup published, no reset attempted")
+		return errors.New("the SI read returned a wrong size; no backup was saved; nothing was written to flash; the SI chip is still in BR23 mode")
 	}
 
 	if err = ctx.Err(); err != nil {
-		return fmt.Errorf("backup cancelled before saving; no flash write; check loader at original port: %w", err)
+		return fmt.Errorf(
+			"backup cancelled before saving; nothing was written to flash; the SI chip is still in BR23 mode: %w",
+			err,
+		)
 	}
 
 	if err = ops.save(before); err != nil {
-		return fmt.Errorf("SI backup failed to save; no flash write or automatic reset; inspect verified loader at original port: %w", err)
+		return fmt.Errorf(
+			"the SI backup could not be saved; nothing was written to flash; the SI chip is still in BR23 mode: %w",
+			err,
+		)
 	}
 
-	fmt.Fprintf(messages, "Two complete SI reads matched in %s.\n", time.Since(readStart).Round(time.Millisecond))
-	fmt.Fprintf(messages, "Private full SI backup saved and verified: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
+	fmt.Fprintf(messages, "Two full SI reads match, read in %s.\n", time.Since(readStart).Round(time.Millisecond))
+	fmt.Fprintf(messages, "SI backup saved and read back: %d bytes, SHA-256 %x.\n", len(before), sha256.Sum256(before))
 
 	payload := fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize]))
 	if verifiedSourceFlash(before, id.SI) {
-		fmt.Fprintf(messages, "Factory SI %s payload+marker verified: %s.\n", firmware.FormatVersion(id.SI), payload)
+		fmt.Fprintf(messages, "The flash holds factory SI %s, SHA-256 %s.\n", firmware.FormatVersion(id.SI), payload)
 	} else {
-		fmt.Fprintf(messages, "Unknown/non-factory SI payload for reported %s: %s. Backup only; native source restrictions unchanged.\n", firmware.FormatVersion(id.SI), payload)
+		fmt.Fprintf(
+			messages,
+			"The flash holds something other than factory SI %s, SHA-256 %s.\n",
+			firmware.FormatVersion(id.SI),
+			payload,
+		)
 	}
 
 	if err = ctx.Err(); err != nil {
-		return fmt.Errorf("backup saved; cancelled before reset; no flash write; inspect exact loader at original port: %w", err)
+		return fmt.Errorf(
+			"backup saved, then cancelled before the restart; nothing was written to flash; the SI chip is still in BR23 mode: %w",
+			err,
+		)
 	}
 	// The chip may drop off USB before it answers the reset, so an error is
 	// only reported. What counts is the controller that comes back.
 	if err = ops.reset(ctx, at.Location); err != nil {
-		fmt.Fprintf(messages, "SI backup reset response: %v; checking normal return without retry.\n", err)
+		fmt.Fprintf(messages, "Restart request: %v. Waiting for the controller.\n", err)
 	}
 
 	if err = ops.wait(ctx, at, id); err != nil {
-		return fmt.Errorf("backup saved, but normal controller return not verified; no flash write, do not retry blindly: %w", err)
+		return fmt.Errorf("backup saved, but the controller did not come back; nothing was written to flash: %w", err)
 	}
 
 	return nil
@@ -346,7 +394,7 @@ func runBackup(ctx context.Context, blob []byte, currentAllowed bool, ops backup
 // Backup saves the full flash and restarts the controller.
 func Backup(ctx context.Context, loaderPath, output string, currentAllowed bool) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		return errors.New("native SI backup requires Linux or Windows")
+		return errors.New("SI backup needs Linux or Windows")
 	}
 
 	if err := preflightEntry(); err != nil {

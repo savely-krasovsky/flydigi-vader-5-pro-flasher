@@ -42,11 +42,11 @@ func waitReady(
 		}
 
 		if tries+1 == attempts {
-			return fmt.Errorf("BR23 storage readiness exhausted (%d attempts): %w", attempts, err)
+			return fmt.Errorf("the BR23 disk was not ready after %d attempts: %w", attempts, err)
 		}
 
 		if err := check(); err != nil {
-			return fmt.Errorf("BR23 attachment changed during readiness wait: %w", err)
+			return fmt.Errorf("the SI chip was reconnected while waiting for the BR23 disk: %w", err)
 		}
 
 		select {
@@ -78,14 +78,14 @@ func readOnlyRetry(
 	}
 
 	if err := verify(); err != nil {
-		return nil, fmt.Errorf("SI read failed (%v), same running loader could not be reverified: %w", firstErr, err)
+		return nil, fmt.Errorf("the SI read failed (%v) and the loader could not be checked again: %w", firstErr, err)
 	}
 
-	fmt.Fprintln(messages, "Transient read-only SI storage error; retrying one complete read transaction on the same verified loader (no writes).")
+	fmt.Fprintln(messages, "The SI read failed with a transient error. Reading once more from the start.")
 
 	data, err := read()
 	if err != nil {
-		return nil, fmt.Errorf("SI full read-only transaction retry failed (first error: %v); no mutation retried, automatic reset not attempted: %w", firstErr, err)
+		return nil, fmt.Errorf("the repeated SI read failed too (first error: %v): %w", firstErr, err)
 	}
 
 	return data, nil

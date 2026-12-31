@@ -20,16 +20,16 @@ import (
 func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA string) ([]byte, error) {
 	expectedHash, err := hex.DecodeString(backupSHA)
 	if err != nil || len(expectedHash) != sha256.Size || len(before) != physicalFlashSize {
-		return nil, errors.New("exact full prior SI backup and its recorded SHA-256 required")
+		return nil, errors.New("the full SI backup and its SHA-256 are required")
 	}
 
 	got := sha256.Sum256(before)
 	if !bytes.Equal(got[:], expectedHash) {
-		return nil, errors.New("prior SI backup SHA-256 differs from recorded value")
+		return nil, errors.New("the SI backup has another SHA-256")
 	}
 
 	if target == nil || target.Target != firmware.SI || !verifiedStockSourceForTarget(before, firmware.SIVersion(target)) {
-		return nil, errors.New("prior SI backup must match a known factory source for this target")
+		return nil, errors.New("the SI backup does not hold a factory SI this target can replace")
 	}
 
 	prefix, err := firmware.SIPayload(target)
@@ -80,16 +80,24 @@ func verifyWrittenWith(
 
 		var identity loaderIdentity
 		if err := verifyLoaderBinding(ctx, readOnly, check, &identity); err != nil {
-			return fmt.Errorf("already running public loader could not be verified (no RAM upload/jump attempted): %w", err)
+			return fmt.Errorf("the running loader could not be checked: %w", err)
 		}
 
 		return compareFlash(ctx, readOnly, check, &identity, expected, retryable, postWriteComparison)
 	})
 	if err != nil {
-		return fmt.Errorf("post-write verification not established; no flash mutation or reset issued by verification; keep power connected, do not retry writes: %w", err)
+		return fmt.Errorf(
+			"the written SI could not be verified; the check itself wrote nothing; keep the controller powered and do not retry: %w",
+			err,
+		)
 	}
 
-	fmt.Fprintf(messages, "SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; exact factory target and unchanged prior tail. No RAM reload, erase/program or reset performed. Verify original normal board after separately authorized guarded restart.\n", len(expected), sha256.Sum256(expected))
+	fmt.Fprintf(
+		messages,
+		"SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; the flash holds the target SI and the tail of the backup. The chip was not restarted.\n",
+		len(expected),
+		sha256.Sum256(expected),
+	)
 
 	return nil
 }

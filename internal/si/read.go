@@ -70,7 +70,7 @@ func loaderCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
 // verifyOpenLoader accepts only the pinned loader.
 func verifyOpenLoader(blob []byte) error {
 	if len(blob) != loaderSize || fmt.Sprintf("%x", sha256.Sum256(blob)) != loaderSHA256 {
-		return errors.New("unverified local BR23 loader blob")
+		return errors.New("the loader file is not the expected br23loader.bin")
 	}
 
 	return nil
@@ -79,12 +79,18 @@ func verifyOpenLoader(blob []byte) error {
 // validateNORIdentity accepts only the flash chips listed in norIDs.
 func validateNORIdentity(reply []byte) error {
 	if len(reply) != 16 {
-		return fmt.Errorf("unexpected target NOR identity response length %d (want 16)", len(reply))
+		return fmt.Errorf("unexpected flash identity reply length %d (want 16)", len(reply))
 	}
 
 	id := le.Uint32(reply[4:8])
 	if !bytes.Equal(reply[:2], []byte{0xfc, 0x0a}) || reply[2] != 3 || !slices.Contains(norIDs, id) {
-		return fmt.Errorf("unexpected target flash type or ID: opcode %x, type %d, ID %#08x (raw %x)", reply[:2], reply[2], id, reply[4:8])
+		return fmt.Errorf(
+			"unsupported flash chip: opcode %x, type %d, ID %#08x (raw %x)",
+			reply[:2],
+			reply[2],
+			id,
+			reply[4:8],
+		)
 	}
 
 	return nil
@@ -106,33 +112,33 @@ func prepareLoader(ctx context.Context, loader []byte, xfer exchange) error {
 
 		block := bytes.Clone(loader[i : i+512])
 		if err := xfer(ctx, true, loaderCDB(opRAMWrite, addr, 512, block), block); err != nil {
-			return fmt.Errorf("RAM loader write at %#x: %w", addr, err)
+			return fmt.Errorf("loader write at %#x: %w", addr, err)
 		}
 
 		back := make([]byte, 512)
 		if err := xfer(ctx, false, loaderCDB(opRAMRead, addr, 512, nil), back); err != nil {
-			return fmt.Errorf("RAM loader readback at %#x: %w", addr, err)
+			return fmt.Errorf("loader readback at %#x: %w", addr, err)
 		}
 
 		if !bytes.Equal(block, back) {
-			return fmt.Errorf("RAM loader readback mismatch at %#x; no jump", addr)
+			return fmt.Errorf("the loader reads back differently at %#x; it was not started", addr)
 		}
 	}
 
 	reply := make([]byte, 16)
 	if err := xfer(ctx, false, loaderCDB(opJump, loaderAddress, 1, nil), reply); err != nil {
-		return fmt.Errorf("RAM loader jump: %w", err)
+		return fmt.Errorf("loader start: %w", err)
 	}
 
 	if !bytes.Equal(reply[:2], []byte{0xfb, 0x08}) {
-		return errors.New("unexpected RAM loader jump response")
+		return errors.New("unexpected reply to the loader start")
 	}
 
 	if err := verifyRunningLoader(ctx, xfer); err != nil {
 		return err
 	}
 
-	fmt.Fprintln(messages, "Verified public BR23 RAM loader readback, NOR identity and buffer.")
+	fmt.Fprintln(messages, "SI loader started, flash chip recognized.")
 
 	return nil
 }
@@ -150,7 +156,7 @@ func queryLoader(ctx context.Context, xfer exchange) (loaderIdentity, error) {
 	}
 
 	if err := validateNORIdentity(reply); err != nil {
-		return id, fmt.Errorf("%w; read refused", err)
+		return id, fmt.Errorf("%w; nothing was read", err)
 	}
 
 	id.norID = le.Uint32(reply[4:8])
@@ -161,7 +167,7 @@ func queryLoader(ctx context.Context, xfer exchange) (loaderIdentity, error) {
 	}
 
 	if !bytes.Equal(reply[:2], []byte{0xfc, 0x14}) || binary.BigEndian.Uint32(reply[2:6]) < 256 {
-		return id, errors.New("unexpected target USB buffer size")
+		return id, errors.New("unexpected loader buffer size")
 	}
 
 	id.bufferSize = binary.BigEndian.Uint32(reply[2:6])
@@ -201,7 +207,7 @@ func verifyLoaderBinding(ctx context.Context, xfer exchange, check func() error,
 	if *identity == (loaderIdentity{}) {
 		*identity = now
 	} else if now != *identity {
-		return errors.New("running loader NOR identity or buffer changed")
+		return errors.New("the running loader reports another flash chip or buffer size")
 	}
 
 	return check()
@@ -251,14 +257,14 @@ type comparison struct{ stage, mismatch, progress string }
 
 var (
 	preEraseComparison = comparison{
-		stage:    "post-confirmation SI read",
-		mismatch: "SI physical bytes differ from verified backup after confirmation",
-		progress: "SI pre-erase exact source check",
+		stage:    "SI read after the confirmation",
+		mismatch: "the flash differs from the backup",
+		progress: "Comparing the flash with the backup",
 	}
 	postWriteComparison = comparison{
-		stage:    "post-write SI verification read",
-		mismatch: "SI post-write bytes differ from exact stock target or saved prior tail",
-		progress: "SI post-write exact verification",
+		stage:    "SI verification read",
+		mismatch: "the flash differs from the written SI or the saved tail",
+		progress: "Verifying the written SI",
 	}
 )
 
@@ -363,7 +369,7 @@ func readFlash(ctx context.Context, xfer exchange) ([]byte, error) {
 // different bytes. Unlike compareFlash it does not know the contents, so a
 // byte that a transfer left untouched shows up as a difference of the passes.
 func readFlashCanary(ctx context.Context, xfer exchange) ([]byte, error) {
-	read := func(canary byte) ([]byte, error) {
+	read := func(pass int, canary byte) ([]byte, error) {
 		data := bytes.Repeat([]byte{canary}, physicalFlashSize)
 		for i := 0; i < len(data); i += 256 {
 			if err := xfer(ctx, false, loaderCDB(opFlashRead, uint32(i), 256, nil), data[i:i+256]); err != nil {
@@ -371,19 +377,19 @@ func readFlashCanary(ctx context.Context, xfer exchange) ([]byte, error) {
 			}
 
 			if (i+256)%(64*1024) == 0 {
-				fmt.Fprintf(messages, "SI backup pass %d: %d / %d KiB read.\n", map[bool]int{true: 1, false: 2}[canary == 0xa5], (i+256)/1024, len(data)/1024)
+				fmt.Fprintf(messages, "SI backup pass %d: %d / %d KiB read.\n", pass, (i+256)/1024, len(data)/1024)
 			}
 		}
 
 		return data, nil
 	}
 
-	first, err := read(0xa5)
+	first, err := read(1, 0xa5)
 	if err != nil {
 		return nil, err
 	}
 
-	second, err := read(0x5a)
+	second, err := read(2, 0x5a)
 	if err != nil {
 		return nil, err
 	}

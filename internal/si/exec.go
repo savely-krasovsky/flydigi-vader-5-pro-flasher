@@ -59,12 +59,12 @@ func runPlan(
 		}
 
 		if err := check(); err != nil {
-			return fmt.Errorf("SI binding changed before step %d: %w", i, err)
+			return fmt.Errorf("the SI chip was reconnected before step %d: %w", i, err)
 		}
 
 		got, err := perform(ctx, step)
 		if err != nil {
-			return fmt.Errorf("SI step %d failed; do not retry an uncertain update: %w", i, err)
+			return fmt.Errorf("SI step %d failed; the flash may be partly written, do not retry: %w", i, err)
 		}
 
 		if step.op == opCheckCRC && got != step.crc {
@@ -72,7 +72,7 @@ func runPlan(
 		}
 
 		if err := check(); err != nil {
-			return fmt.Errorf("SI binding changed after step %d: %w", i, err)
+			return fmt.Errorf("the SI chip was reconnected after step %d: %w", i, err)
 		}
 	}
 

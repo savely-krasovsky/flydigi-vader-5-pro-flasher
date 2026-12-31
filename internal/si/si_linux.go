@@ -169,7 +169,13 @@ func sgExchange(fd int, out bool, cdb, data []byte) (sgIOHeader, error) {
 
 func checkInquiry(b []byte, h sgIOHeader) error {
 	if h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 || h.info&1 != 0 || h.residual != 0 {
-		return fmt.Errorf("SI INQUIRY incomplete or failed (status=%d host=%d driver=%d resid=%d)", h.status, h.hostStatus, h.driverStatus, h.residual)
+		return fmt.Errorf(
+			"SI INQUIRY incomplete or failed (status=%d host=%d driver=%d resid=%d)",
+			h.status,
+			h.hostStatus,
+			h.driverStatus,
+			h.residual,
+		)
 	}
 
 	if len(b) != 36 || b[0]&0x1f != 0 || strings.TrimSpace(string(b[8:16])) != "BR23" ||

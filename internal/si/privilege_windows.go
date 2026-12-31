@@ -12,7 +12,7 @@ func processElevated() bool { return windows.GetCurrentProcessToken().IsElevated
 
 func requireAdmin(elevated bool) error {
 	if !elevated {
-		return errors.New("SI requires an elevated Administrator process on Windows. The controller has NOT been switched to BR23 by this operation. Close this process, open the trusted application or terminal using Run as administrator, approve UAC, then inspect and retry explicitly. No flash write attempted")
+		return errors.New("SI needs an elevated process on Windows: run the terminal as administrator and retry; the controller was not switched to BR23 mode and nothing was written to flash")
 	}
 
 	return nil

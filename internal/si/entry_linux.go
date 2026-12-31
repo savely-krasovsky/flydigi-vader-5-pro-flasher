@@ -56,12 +56,12 @@ func enterBR23With(ctx context.Context, s *device.Session, request func(context.
 
 	bus, err := usb.Attribute(loc, "busnum")
 	if err != nil || bus == "" {
-		return errors.New("cannot establish F5 USB bus")
+		return errors.New("cannot find the USB bus of the controller")
 	}
 
 	base := filepath.Base(loc)
 	if !strings.HasPrefix(base, bus+"-") {
-		return errors.New("unexpected F5 USB location")
+		return errors.New("unexpected USB location of the controller")
 	}
 
 	entries, err := filepath.Glob("/sys/bus/usb/devices/" + bus + "-*")
@@ -91,7 +91,7 @@ func enterBR23With(ctx context.Context, s *device.Session, request func(context.
 	defer stop()
 
 	if err := os.WriteFile(root, []byte("0\n"), 0); err != nil {
-		return fmt.Errorf("authorize exact SI loader requires root: %w", err)
+		return fmt.Errorf("authorizing the SI loader interface needs root: %w", err)
 	}
 	defer func() {
 		if restore := os.WriteFile(root, []byte("1\n"), 0); restore != nil {
@@ -130,7 +130,7 @@ func enterBR23With(ctx context.Context, s *device.Session, request func(context.
 				return err
 			}
 
-			return errors.New("SI BR23 did not appear at the verified port")
+			return errors.New("the SI chip did not appear in BR23 mode on the port of the controller")
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -143,7 +143,7 @@ func enterBR23With(ctx context.Context, s *device.Session, request func(context.
 
 	id, _, err := usb.Numbers(loc)
 	if err != nil || id != loaderUSB {
-		return errors.New("BR23 changed before interface authorization")
+		return errors.New("the BR23 device changed before its interface was authorized")
 	}
 
 	if err := os.WriteFile(filepath.Join(iface, "authorized"), []byte("1\n"), 0); err != nil {
@@ -170,7 +170,7 @@ func enterBR23With(ctx context.Context, s *device.Session, request func(context.
 				return err
 			}
 
-			return errors.New("BR23 SCSI node unavailable; stop without flash write")
+			return errors.New("the BR23 device has no SCSI node; nothing was written to flash")
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

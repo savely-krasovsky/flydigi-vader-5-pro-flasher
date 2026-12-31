@@ -48,28 +48,28 @@ func TestRefusalMarkers(t *testing.T) {
 		want    []string
 	}{
 		{"returned after a refusal with a backup", &preWriteRefusal{reason: errors.New("unknown source"), backupSaved: true}, nil, nil, []string{
-			"SI update refused before erase/program. Requesting one guarded restart; no flash write.",
+			"The SI update was refused before writing. Restarting the controller.",
 			"SI_PREWRITE_RETURN_VERIFIED backup_saved=true",
 		}},
 		{"returned after a refusal without a backup", &preWriteRefusal{reason: errors.New("disk full")}, nil, nil, []string{
-			"SI update refused before erase/program. Requesting one guarded restart; no flash write.",
+			"The SI update was refused before writing. Restarting the controller.",
 			"SI_PREWRITE_RETURN_VERIFIED backup_saved=false",
 		}},
 		{"reset reply lost but returned", &preWriteRefusal{reason: errors.New("declined"), backupSaved: true}, errors.New("stalled"), nil, []string{
-			"SI update refused before erase/program. Requesting one guarded restart; no flash write.",
-			"SI refusal reset response: stalled; checking unchanged controller without retry.",
+			"The SI update was refused before writing. Restarting the controller.",
+			"Restart request: stalled. Waiting for the controller.",
 			"SI_PREWRITE_RETURN_VERIFIED backup_saved=true",
 		}},
 		{"not returned", &preWriteRefusal{reason: errors.New("declined"), backupSaved: true}, nil, lost, []string{
-			"SI update refused before erase/program. Requesting one guarded restart; no flash write.",
+			"The SI update was refused before writing. Restarting the controller.",
 			"SI_PREWRITE_RETURN_UNVERIFIED backup_saved=true",
 		}},
 		{"already stock", &preWriteRefusal{reason: errAlreadyFactory, backupSaved: true}, nil, nil, []string{
-			"SI already exact factory stock; requesting one guarded restart without erase/program.",
+			"The flash already holds the target SI. Restarting the controller without writing.",
 			"SI_NOOP_RETURN_VERIFIED backup_saved=true",
 		}},
 		{"already stock but not returned", &preWriteRefusal{reason: errAlreadyFactory, backupSaved: true}, nil, lost, []string{
-			"SI already exact factory stock; requesting one guarded restart without erase/program.",
+			"The flash already holds the target SI. Restarting the controller without writing.",
 			"SI_PREWRITE_RETURN_UNVERIFIED backup_saved=true",
 		}},
 		{"failure after the first write", errors.New("SI state uncertain"), nil, nil, nil},
@@ -95,7 +95,7 @@ func TestRefusalMarkers(t *testing.T) {
 
 // One retried read is announced, and only one.
 func TestReadRetryIsAnnounced(t *testing.T) {
-	const notice = "Transient read-only SI storage error; retrying one complete read transaction on the same verified loader (no writes).\n"
+	const notice = "The SI read failed with a transient error. Reading once more from the start.\n"
 
 	transient := errors.New("transient")
 

@@ -8,7 +8,7 @@ import (
 
 func TestWindowsEntryPrivilegePreflight(t *testing.T) {
 	called := false
-	if err := withAdmin(func() bool { return false }, func() error { called = true; return nil }); err == nil || called || !strings.Contains(err.Error(), "Run as administrator") || !strings.Contains(err.Error(), "NOT been switched to BR23") {
+	if err := withAdmin(func() bool { return false }, func() error { called = true; return nil }); err == nil || called || !strings.Contains(err.Error(), "run the terminal as administrator") || !strings.Contains(err.Error(), "was not switched to BR23") {
 		t.Fatalf("non-elevated process did not fail before transition: %v, callback=%t", err, called)
 	}
 

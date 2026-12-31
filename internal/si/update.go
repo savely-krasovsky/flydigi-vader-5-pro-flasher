@@ -37,7 +37,13 @@ func ValidateTransition(at device.Attachment, id device.Identity, target uint16,
 	}
 
 	if at.Kind != firmware.RF || id.Main != mainLegacy || !allowed || id.Version != rfVersion {
-		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, supported SI source for target %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(target), firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
+		return fmt.Errorf(
+			"an SI update to %s needs a wired controller with Main 7.1.5.4, RF 1.0.4.8 and a supported installed SI; got Main %s, SI %s, RF %s",
+			firmware.FormatVersion(target),
+			firmware.FormatVersion(id.Main),
+			firmware.FormatVersion(id.SI),
+			firmware.FormatVersion(id.Version),
+		)
 	}
 
 	return nil
@@ -49,7 +55,7 @@ func verifyReturn(before, after device.Attachment, old, id device.Identity, targ
 	if before.Location != after.Location || after.Kind != firmware.RF ||
 		id.UID != old.UID || id.Main != old.Main || id.Version != old.Version || id.CRC != old.CRC || id.SI != target ||
 		!normalSourceAllowed(old.SI, target) {
-		return errors.New("returned controller port, board identity, Main/RF or SI version did not match update plan")
+		return errors.New("the controller came back on another port, as another board, with changed Main or RF, or without the target SI version")
 	}
 
 	return nil
@@ -72,11 +78,18 @@ func waitNormal(ctx context.Context, before device.Attachment, old device.Identi
 
 				if err == nil {
 					if id.UID != old.UID {
-						return errors.New("different board returned; stop")
+						return errors.New("another board came back")
 					}
 
 					if err = verifyReturn(before, at, old, id, target); err == nil {
-						fmt.Fprintf(messages, "Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
+						fmt.Fprintf(
+							messages,
+							"The controller is back: Main %s, SI %s, RF %s.\n",
+							firmware.FormatVersion(id.Main),
+							firmware.FormatVersion(id.SI),
+							firmware.FormatVersion(id.Version),
+						)
+
 						return nil
 					}
 				}
@@ -91,7 +104,11 @@ func waitNormal(ctx context.Context, before device.Attachment, old device.Identi
 
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("could not verify SI after restart: %w (last check: %v)", ctx.Err(), last)
+			return fmt.Errorf(
+				"the controller did not come back after the restart: %w (last check: %v)",
+				ctx.Err(),
+				last,
+			)
 		case <-time.After(time.Second):
 		}
 	}
@@ -118,7 +135,7 @@ type UpdateOptions struct {
 // The USB lock is held all the way.
 func Update(ctx context.Context, opts UpdateOptions) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		return errors.New("native SI updates currently require Linux or experimental Windows")
+		return errors.New("SI updates need Linux or Windows (experimental)")
 	}
 
 	if err := preflightEntry(); err != nil {
@@ -145,7 +162,7 @@ func Update(ctx context.Context, opts UpdateOptions) error {
 
 	versionTarget := firmware.SIVersion(target)
 	if target.Target != firmware.SI || len(stockSources(versionTarget)) == 0 {
-		return errors.New("only verified stock SI 3518 / 3605 supported")
+		return errors.New("the target must be factory SI 3.5.1.8 or 3.6.0.5")
 	}
 
 	sameStockRestore := opts.CompatibleLightingSource && versionTarget == firmware.SI3605
@@ -179,10 +196,13 @@ func Update(ctx context.Context, opts UpdateOptions) error {
 	}
 
 	if !ctrl.stillAttached() {
-		return errors.New("USB attachment changed before mode switch")
+		return errors.New("the controller was reconnected before the switch to BR23 mode")
 	}
 
-	fmt.Fprintln(messages, "Verified original wired F5 and source versions. Switching to BR23 for backup and review; no flash write yet.")
+	fmt.Fprintln(
+		messages,
+		"Controller identified. Switching the SI chip to BR23 mode for the backup; nothing is written yet.",
+	)
 
 	if err := enterBR23(ctx, session); err != nil {
 		return err
@@ -205,7 +225,7 @@ func Update(ctx context.Context, opts UpdateOptions) error {
 	// The chip may drop off USB before it answers the reset, so an error is
 	// only reported. What counts is the version the controller comes back with.
 	if err := resetLoaderLocked(ctx, at.Location); err != nil {
-		fmt.Fprintf(messages, "SI reset response: %v\n", err)
+		fmt.Fprintf(messages, "Restart request: %v. Waiting for the controller.\n", err)
 	}
 
 	if sameStockRestore {
@@ -233,22 +253,22 @@ func recoverRefusal(
 	}
 
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("%v; no flash erase/program; automatic reset cancelled: %w", failure, err)
+		return fmt.Errorf("%v; nothing was written to flash; the restart was cancelled: %w", failure, err)
 	}
 
 	if errors.Is(failure, errAlreadyFactory) {
-		fmt.Fprintln(messages, "SI already exact factory stock; requesting one guarded restart without erase/program.")
+		fmt.Fprintln(messages, "The flash already holds the target SI. Restarting the controller without writing.")
 	} else {
-		fmt.Fprintln(messages, "SI update refused before erase/program. Requesting one guarded restart; no flash write.")
+		fmt.Fprintln(messages, "The SI update was refused before writing. Restarting the controller.")
 	}
 
 	if err := reset(ctx, at.Location); err != nil {
-		fmt.Fprintf(messages, "SI refusal reset response: %v; checking unchanged controller without retry.\n", err)
+		fmt.Fprintf(messages, "Restart request: %v. Waiting for the controller.\n", err)
 	}
 
 	if err := wait(ctx, at, id); err != nil {
 		fmt.Fprintf(messages, "SI_PREWRITE_RETURN_UNVERIFIED backup_saved=%t\n", refusal.backupSaved)
-		return fmt.Errorf("%v; no flash erase/program; normal return could not be verified; do not retry automatically: %w", failure, err)
+		return fmt.Errorf("%v; nothing was written to flash; the controller did not come back: %w", failure, err)
 	}
 
 	if errors.Is(failure, errAlreadyFactory) {
@@ -258,7 +278,7 @@ func recoverRefusal(
 
 	fmt.Fprintf(messages, "SI_PREWRITE_RETURN_VERIFIED backup_saved=%t\n", refusal.backupSaved)
 
-	return fmt.Errorf("%w; original controller returned unchanged (same port, board, Main/SI/RF versions and CRC); no flash erase/program", failure)
+	return fmt.Errorf("%w; nothing was written to flash and the controller is back unchanged", failure)
 }
 
 // CheckTransition tells whether the controller may be updated to img. The dry
@@ -266,11 +286,17 @@ func recoverRefusal(
 func CheckTransition(id device.Identity, img *firmware.Image) error {
 	want := firmware.SIVersion(img)
 	if want == 0 {
-		return errors.New("unverified SI image")
+		return errors.New("not a known SI image")
 	}
 
 	if id.Main != mainLegacy || !normalSourceAllowed(id.SI, want) || id.Version != rfVersion {
-		return fmt.Errorf("untested SI transition: Main %s, SI %s -> %s, RF %s", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(want), firmware.FormatVersion(id.Version))
+		return fmt.Errorf(
+			"untested SI transition: Main %s, SI %s -> %s, RF %s",
+			firmware.FormatVersion(id.Main),
+			firmware.FormatVersion(id.SI),
+			firmware.FormatVersion(want),
+			firmware.FormatVersion(id.Version),
+		)
 	}
 
 	return nil

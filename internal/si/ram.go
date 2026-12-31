@@ -70,7 +70,7 @@ func verifyRAM(ctx context.Context, xfer exchange) error {
 	}
 
 	if !bytes.Equal(first, second) {
-		return errors.New("SI RAM reads differ; no write attempted")
+		return errors.New("two SI RAM reads differ; nothing was written")
 	}
 
 	challenge := make([]byte, ramProbeSize)
@@ -79,31 +79,31 @@ func verifyRAM(ctx context.Context, xfer exchange) error {
 	}
 
 	if bytes.Equal(challenge, first) {
-		return errors.New("RAM challenge matches original unexpectedly")
+		return errors.New("the random RAM block equals the original one")
 	}
 
 	if err := transfer(true, challenge); err != nil {
-		return fmt.Errorf("volatile RAM challenge write failed; stop and restart controller: %w", err)
+		return fmt.Errorf("RAM test write failed; restart the controller: %w", err)
 	}
 
 	if err := transfer(false, second); err != nil {
-		return fmt.Errorf("volatile RAM challenge read failed; stop and restart controller: %w", err)
+		return fmt.Errorf("RAM test read failed; restart the controller: %w", err)
 	}
 
 	if !bytes.Equal(challenge, second) {
-		return errors.New("SI RAM challenge mismatch; no further writes; restart controller")
+		return errors.New("the RAM test block reads back differently; restart the controller")
 	}
 
 	if err := transfer(true, first); err != nil {
-		return fmt.Errorf("volatile RAM restore failed; restart controller: %w", err)
+		return fmt.Errorf("RAM restore failed; restart the controller: %w", err)
 	}
 
 	if err := transfer(false, second); err != nil {
-		return fmt.Errorf("volatile RAM restore verification failed; restart controller: %w", err)
+		return fmt.Errorf("RAM restore readback failed; restart the controller: %w", err)
 	}
 
 	if !bytes.Equal(first, second) {
-		return errors.New("SI RAM restore mismatch; restart controller")
+		return errors.New("the restored RAM block reads back differently; restart the controller")
 	}
 
 	return nil

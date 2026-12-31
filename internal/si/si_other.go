@@ -11,21 +11,21 @@ import (
 
 // ProbeLoader checks that a BR23 loader answers.
 func ProbeLoader(_ context.Context, _ string) error {
-	return errors.New("native SI loader inspection is supported only on Linux and Windows")
+	return errors.New("SI loader inspection is supported only on Linux and Windows")
 }
 
 // ProbeRAM writes, reads and restores one block of RAM.
 func ProbeRAM(_ context.Context, _ string) error {
-	return errors.New("native SI RAM inspection is supported only on Linux and Windows")
+	return errors.New("SI RAM inspection is supported only on Linux and Windows")
 }
 
 func withDevice(_ context.Context, _ string, _ deviceAction) error {
-	return errors.New("native SI access currently supports Linux and experimental Windows")
+	return errors.New("SI access is supported only on Linux and Windows (experimental)")
 }
 
 // ResetLoader restarts the firmware from a running loader.
 func ResetLoader(_ context.Context, _ string) error {
-	return errors.New("native SI loader reset is supported only on Linux and Windows")
+	return errors.New("SI loader restart is supported only on Linux and Windows")
 }
 
 func withDeviceLocked(ctx context.Context, location string, action deviceAction) error {
@@ -37,9 +37,9 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 }
 
 func enterBR23(_ context.Context, _ *device.Session) error {
-	return errors.New("native SI mode entry not supported on this OS")
+	return errors.New("the switch to BR23 mode is not supported on this OS")
 }
 
 func enterBR23With(_ context.Context, _ *device.Session, _ func(context.Context, *device.Session) error) error {
-	return errors.New("native SI mode entry not supported on this OS")
+	return errors.New("the switch to BR23 mode is not supported on this OS")
 }

@@ -398,7 +398,7 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 			0,
 		)
 		if err != nil {
-			return fmt.Errorf("open exact BR23 disk interface (administrator access may be required): %w", err)
+			return fmt.Errorf("open the BR23 disk (administrator rights may be needed): %w", err)
 		}
 
 		keep := false
@@ -444,7 +444,7 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 
 	defer windows.CloseHandle(h)
 
-	fmt.Fprintf(messages, "Verified BR23 UBOOT1.00 at %s (Windows).\n", location)
+	fmt.Fprintf(messages, "BR23 UBOOT1.00 at %s, INQUIRY verified.\n", location)
 
 	return action(h, check)
 }
@@ -506,7 +506,7 @@ func ProbeRAM(ctx context.Context, location string) error {
 			return err
 		}
 
-		fmt.Fprintln(messages, "Verified volatile BR23 RAM read/write/readback and restoration.")
+		fmt.Fprintln(messages, "BR23 RAM read, written, read back and restored.")
 
 		return nil
 	})
@@ -533,7 +533,7 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		}
 
 		if err := validateNORIdentity(reply); err != nil {
-			return fmt.Errorf("%w; unverified running SI RAM loader; no reset sent", err)
+			return fmt.Errorf("%w; this is not the expected SI loader, no restart was requested", err)
 		}
 
 		if err := check(); err != nil {
@@ -559,7 +559,7 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 
 		cdb = loaderCDB(opRunApp, 1, 0, nil)
 
-		fmt.Fprintln(messages, "Requesting public BR23 loader restart. Verify controller identity after USB re-enumeration.")
+		fmt.Fprintln(messages, "Asking the SI loader to start the firmware.")
 
 		return diskTransfer(h, false, cdb[:], reply, true)
 	})
