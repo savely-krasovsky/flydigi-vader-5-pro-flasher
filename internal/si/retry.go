@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// Readiness errors may be retried only before the action callback is invoked.
-// Each attempt must reopen the exact originally bound interface and close it
-// on failure. The action itself is never retried, including reset, RAM upload,
-// or flash erase/program. This helper also makes the policy host-testable.
+// waitReady repeats attempt while it fails with a retryable error, at most
+// attempts times with a pause in between. check runs before every attempt and
+// after a failed one. It is for opening the device: the action that follows
+// is never repeated.
 func waitReady(
 	ctx context.Context,
 	attempts int,
@@ -23,7 +23,7 @@ func waitReady(
 		return errors.New("invalid SI readiness policy")
 	}
 
-	for n := 0; n < attempts; n++ {
+	for tries := 0; tries < attempts; tries++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -41,7 +41,7 @@ func waitReady(
 			return err
 		}
 
-		if n+1 == attempts {
+		if tries+1 == attempts {
 			return fmt.Errorf("BR23 storage readiness exhausted (%d attempts): %w", attempts, err)
 		}
 
@@ -59,15 +59,18 @@ func waitReady(
 	return errors.New("SI readiness exhausted")
 }
 
-// A fresh read transaction may be attempted once after a narrowly classified
-// pre-write transient read error, only on the same live verified loader.
-// Discard all partial data; no RAM upload or mutation retry. Only called for
-// read verification while the write gate is disabled, never while executing
-// mutations.
-func readOnlyRetry(ctx context.Context, read func() ([]byte, error), retryable func(error) bool, verify func() error) ([]byte, error) {
-	b, firstErr := read()
+// readOnlyRetry repeats a failed read once if its error is retryable and
+// verify still accepts the running loader. The data of the failed read is
+// dropped. It is used only while flash writes are disabled.
+func readOnlyRetry(
+	ctx context.Context,
+	read func() ([]byte, error),
+	retryable func(error) bool,
+	verify func() error,
+) ([]byte, error) {
+	data, firstErr := read()
 	if firstErr == nil || !retryable(firstErr) {
-		return b, firstErr
+		return data, firstErr
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -80,10 +83,10 @@ func readOnlyRetry(ctx context.Context, read func() ([]byte, error), retryable f
 
 	fmt.Fprintln(messages, "Transient read-only SI storage error; retrying one complete read transaction on the same verified loader (no writes).")
 
-	b, err := read()
+	data, err := read()
 	if err != nil {
 		return nil, fmt.Errorf("SI full read-only transaction retry failed (first error: %v); no mutation retried, automatic reset not attempted: %w", firstErr, err)
 	}
 
-	return b, nil
+	return data, nil
 }

@@ -9,9 +9,8 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
-// Reset is separate from all read/erase/program paths. Only the exact public
-// RAM loader's known NOR identity and USB buffer are accepted before RUN_APP.
-// A disappearing USB device is an expected possibility, not proof of success.
+// ResetLoader restarts the firmware from a running loader. The chip may drop
+// off USB before it answers, which is not a sign of success.
 func ResetLoader(ctx context.Context, location string) error {
 	release, err := usb.Lock()
 	if err != nil {
@@ -26,20 +25,20 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 	return withLoaderLocked(ctx, location, true, func(fd int, check func() error) error {
 		xfer := sgTransport(fd, check, nil)
 
-		r := make([]byte, 16)
-		if err := xfer(ctx, false, loaderCDB(0xfc0a, 0, 0, nil), r); err != nil {
+		reply := make([]byte, 16)
+		if err := xfer(ctx, false, loaderCDB(opNORIdentity, 0, 0, nil), reply); err != nil {
 			return err
 		}
 
-		if err := validateNORIdentity(r); err != nil {
+		if err := validateNORIdentity(reply); err != nil {
 			return fmt.Errorf("%w; not the verified running BR23 RAM loader; no reset sent", err)
 		}
 
-		if err := xfer(ctx, false, loaderCDB(0xfc14, 0, 0, nil), r); err != nil {
+		if err := xfer(ctx, false, loaderCDB(opBufferSize, 0, 0, nil), reply); err != nil {
 			return err
 		}
 
-		if !bytes.Equal(r[:2], []byte{0xfc, 0x14}) {
+		if !bytes.Equal(reply[:2], []byte{0xfc, 0x14}) {
 			return errors.New("unexpected loader response; no reset sent")
 		}
 
@@ -51,8 +50,8 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 			return err
 		}
 
-		c := loaderCDB(0xfc0c, 1, 0, nil)
-		h, err := sgExchange(fd, false, c[:], r)
+		cdb := loaderCDB(opRunApp, 1, 0, nil)
+		h, err := sgExchange(fd, false, cdb[:], reply)
 
 		fmt.Fprintln(messages, "Requested the public BR23 loader to run its existing app; no flash write. Verify USB re-enumeration and version.")
 

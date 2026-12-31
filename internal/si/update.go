@@ -12,9 +12,9 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-// SwitchUsb 0x1f/02 is the legacy F5 SI command. Legacy packets place the
-// checksum directly after the payload. Like every FFA0 request, the frame is
-// the zero report ID and a full 32-byte report on all systems.
+// switchFrame is the legacy report that switches the SI chip to BR23 mode:
+// command 0x1f with argument 2, the checksum right after it, report ID 0 in
+// front.
 func switchFrame() []byte {
 	b := make([]byte, 33)
 	copy(b, []byte{0, 0x5a, 0xa5, 0x1f, 3, 2, 0x24})
@@ -22,23 +22,29 @@ func switchFrame() []byte {
 	return b
 }
 
-func validateNormalIdentity(a device.Attachment, id device.Identity, target uint16) error {
-	return ValidateTransition(a, id, target, false)
+// validateNormalIdentity is ValidateTransition for a regular update.
+func validateNormalIdentity(at device.Attachment, id device.Identity, target uint16) error {
+	return ValidateTransition(at, id, target, false)
 }
 
-func ValidateTransition(a device.Attachment, id device.Identity, target uint16, sameStockRestore bool) error {
+// ValidateTransition checks that the wired controller may be updated to
+// target. sameStockRestore is the rewrite of 3.6.0.5 over a 3.6.0.5 with
+// changed lighting colors.
+func ValidateTransition(at device.Attachment, id device.Identity, target uint16, sameStockRestore bool) error {
 	allowed := normalSourceAllowed(id.SI, target)
 	if sameStockRestore {
 		allowed = id.SI == firmware.SI3605 && target == firmware.SI3605
 	}
 
-	if a.Kind != firmware.RF || id.Main != mainLegacy || !allowed || id.Version != rfVersion {
+	if at.Kind != firmware.RF || id.Main != mainLegacy || !allowed || id.Version != rfVersion {
 		return fmt.Errorf("native SI requires wired F5 with Main 7.1.5.4, supported SI source for target %s and RF 1.0.4.8; got %s/%s/%s", firmware.FormatVersion(target), firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 	}
 
 	return nil
 }
 
+// verifyReturn checks that the same controller came back on the same port and
+// reports the target SI version.
 func verifyReturn(before, after device.Attachment, old, id device.Identity, target uint16) error {
 	if before.Location != after.Location || after.Kind != firmware.RF ||
 		id.UID != old.UID || id.Main != old.Main || id.Version != old.Version || id.CRC != old.CRC || id.SI != target ||
@@ -49,6 +55,7 @@ func verifyReturn(before, after device.Attachment, old, id device.Identity, targ
 	return nil
 }
 
+// waitNormal waits up to a minute for the updated controller.
 func waitNormal(ctx context.Context, before device.Attachment, old device.Identity, target uint16) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -56,19 +63,19 @@ func waitNormal(ctx context.Context, before device.Attachment, old device.Identi
 	var last error
 
 	for {
-		a, err := device.Discover()
-		if err == nil && a.Location == before.Location && a.Kind == firmware.RF {
-			s, err := device.Open(a)
+		at, err := device.Discover()
+		if err == nil && at.Location == before.Location && at.Kind == firmware.RF {
+			session, err := device.Open(at)
 			if err == nil {
-				id, err := device.Probe(ctx, s)
-				s.Close()
+				id, err := device.Probe(ctx, session)
+				session.Close()
 
 				if err == nil {
 					if id.UID != old.UID {
 						return errors.New("different board returned; stop")
 					}
 
-					if err = verifyReturn(before, a, old, id, target); err == nil {
+					if err = verifyReturn(before, at, old, id, target); err == nil {
 						fmt.Fprintf(messages, "Controller returned at same port, same board, Main %s, SI %s, RF %s.\n", firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), firmware.FormatVersion(id.Version))
 						return nil
 					}
@@ -105,9 +112,11 @@ type UpdateOptions struct {
 	Confirm func(*firmware.Image) error
 }
 
-// Update holds one exclusive lock across normal identification,
-// mode switch, guarded flash, reset and post-restart identity verification.
-func Update(ctx context.Context, o UpdateOptions) error {
+// Update replaces the SI firmware of the wired controller. It identifies the
+// controller, switches the SI chip to BR23 mode, saves its flash, asks for
+// confirmation, writes, verifies, restarts and checks the reported version.
+// The USB lock is held all the way.
+func Update(ctx context.Context, opts UpdateOptions) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 		return errors.New("native SI updates currently require Linux or experimental Windows")
 	}
@@ -116,20 +125,20 @@ func Update(ctx context.Context, o UpdateOptions) error {
 		return err
 	}
 
-	if o.Loader == "" || o.Target == "" || o.Backup == "" {
+	if opts.Loader == "" || opts.Target == "" || opts.Backup == "" {
 		return errors.New("SI requires --loader and --backup")
 	}
 
-	b, err := os.ReadFile(o.Loader)
+	loader, err := os.ReadFile(opts.Loader)
 	if err != nil {
 		return err
 	}
 
-	if err := verifyOpenLoader(b); err != nil {
+	if err := verifyOpenLoader(loader); err != nil {
 		return err
 	}
 
-	target, err := firmware.Read(o.Target)
+	target, err := firmware.Read(opts.Target)
 	if err != nil {
 		return err
 	}
@@ -139,79 +148,80 @@ func Update(ctx context.Context, o UpdateOptions) error {
 		return errors.New("only verified stock SI 3518 / 3605 supported")
 	}
 
-	sameStockRestore := o.CompatibleLightingSource && versionTarget == firmware.SI3605
+	sameStockRestore := opts.CompatibleLightingSource && versionTarget == firmware.SI3605
 
 	targetPayload, err := firmware.SIPayload(target)
 	if err != nil {
 		return err
 	}
 
-	d, err := prepareBackupDestination(o.Backup)
+	dest, err := prepareBackupDestination(opts.Backup)
 	if err != nil {
 		return err
 	}
-	defer d.close()
+	defer dest.close()
 
-	c, err := identifyController(ctx, realController)
+	ctrl, err := identifyController(ctx, realController)
 	if err != nil {
 		return err
 	}
-	defer c.close()
+	defer ctrl.close()
 
-	a, s, id := c.at, c.session, c.id
+	at, session, id := ctrl.at, ctrl.session, ctrl.id
 
-	if err := ValidateTransition(a, id, versionTarget, sameStockRestore); err != nil {
+	if err := ValidateTransition(at, id, versionTarget, sameStockRestore); err != nil {
 		return err
 	}
 
-	reference, err := CompatibleSourceReference(o.Source, id.SI, o.CompatibleLightingSource)
+	reference, err := CompatibleSourceReference(opts.Source, id.SI, opts.CompatibleLightingSource)
 	if err != nil {
 		return err
 	}
 
-	if !c.stillAttached() {
+	if !ctrl.stillAttached() {
 		return errors.New("USB attachment changed before mode switch")
 	}
 
 	fmt.Fprintln(messages, "Verified original wired F5 and source versions. Switching to BR23 for backup and review; no flash write yet.")
 
-	if err := enterBR23(ctx, s); err != nil {
+	if err := enterBR23(ctx, session); err != nil {
 		return err
 	}
 
-	s.Close()
+	session.Close()
 
 	job := flashJob{
 		sourceVersion: id.SI,
-		loader:        b,
+		loader:        loader,
 		target:        target,
 		payload:       targetPayload,
 		reference:     reference,
-		save:          d.save,
-		confirm:       o.Confirm,
+		save:          dest.save,
+		confirm:       opts.Confirm,
 	}
-	if err := job.run(ctx, a.Location, withDeviceLocked, retryablePrewriteRead); err != nil {
-		return recoverRefusal(ctx, a, id, err, resetLoaderLocked, waitBackupReturn)
+	if err := job.run(ctx, at.Location, withDeviceLocked, retryablePrewriteRead); err != nil {
+		return recoverRefusal(ctx, at, id, err, resetLoaderLocked, waitBackupReturn)
 	}
-	// RUN_APP may disconnect USB before acknowledgement. Do not retry:
-	// only the same board with the verified target SI version proves success.
-	if err := resetLoaderLocked(ctx, a.Location); err != nil {
+	// The chip may drop off USB before it answers the reset, so an error is
+	// only reported. What counts is the version the controller comes back with.
+	if err := resetLoaderLocked(ctx, at.Location); err != nil {
 		fmt.Fprintf(messages, "SI reset response: %v\n", err)
 	}
 
 	if sameStockRestore {
-		return waitBackupReturn(ctx, a, id)
+		return waitBackupReturn(ctx, at, id)
 	}
 
-	return waitNormal(ctx, a, id, versionTarget)
+	return waitNormal(ctx, at, id, versionTarget)
 }
 
-// A refusal remains a nonzero command exit, even if the original controller
-// was safely returned. Never retry a reset or treat a failed response alone
-// as proof of return. No recovery on untyped or post-write errors.
+// recoverRefusal restarts the controller after an update that was refused
+// before the first erase, and waits for it to come back unchanged. The update
+// still fails, except when the flash already held the target. Any other
+// failure is returned as it is, without a restart.
 func recoverRefusal(
 	ctx context.Context,
-	a device.Attachment,
+	at device.Attachment,
 	id device.Identity,
 	failure error,
 	reset func(context.Context, string) error,
@@ -232,11 +242,11 @@ func recoverRefusal(
 		fmt.Fprintln(messages, "SI update refused before erase/program. Requesting one guarded restart; no flash write.")
 	}
 
-	if err := reset(ctx, a.Location); err != nil {
+	if err := reset(ctx, at.Location); err != nil {
 		fmt.Fprintf(messages, "SI refusal reset response: %v; checking unchanged controller without retry.\n", err)
 	}
 
-	if err := wait(ctx, a, id); err != nil {
+	if err := wait(ctx, at, id); err != nil {
 		fmt.Fprintf(messages, "SI_PREWRITE_RETURN_UNVERIFIED backup_saved=%t\n", refusal.backupSaved)
 		return fmt.Errorf("%v; no flash erase/program; normal return could not be verified; do not retry automatically: %w", failure, err)
 	}
@@ -251,7 +261,8 @@ func recoverRefusal(
 	return fmt.Errorf("%w; original controller returned unchanged (same port, board, Main/SI/RF versions and CRC); no flash erase/program", failure)
 }
 
-// Keep dry-run and the integrated native writer on the same supported transition.
+// CheckTransition tells whether the controller may be updated to img. The dry
+// run uses it.
 func CheckTransition(id device.Identity, img *firmware.Image) error {
 	want := firmware.SIVersion(img)
 	if want == 0 {

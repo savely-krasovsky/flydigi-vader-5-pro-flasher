@@ -16,47 +16,48 @@ const (
 	loaderAddress uint32 = 0x12000
 )
 
-// The public JL UBOOT ROM protocol pads the CDB with 0xff. A single fixed
-// volatile address in BR23 RAM is checked; the command never jumps or
-// touches persistent flash, chip keys, or device-specific metadata.
+// ramProbeCDB builds the command that reads or writes the probe block at
+// loaderAddress. The probe touches RAM only.
 func ramProbeCDB(out bool, data []byte) ([16]byte, error) {
-	var c [16]byte
+	var cdb [16]byte
 	if len(data) != ramProbeSize {
-		return c, errors.New("invalid SI RAM probe block size")
+		return cdb, errors.New("invalid SI RAM probe block size")
 	}
 
-	for i := range c {
-		c[i] = 0xff
+	for i := range cdb {
+		cdb[i] = 0xff
 	}
 
-	c[0], c[1] = 0xfd, 0x07
-	binary.BigEndian.PutUint32(c[2:6], loaderAddress)
-	binary.BigEndian.PutUint16(c[6:8], ramProbeSize)
+	cdb[0], cdb[1] = 0xfd, 0x07
+	binary.BigEndian.PutUint32(cdb[2:6], loaderAddress)
+	binary.BigEndian.PutUint16(cdb[6:8], ramProbeSize)
 
 	if out {
-		c[0], c[1], c[8] = 0xfb, 0x06, 0
-		le.PutUint16(c[9:11], firmware.UFWCRC(data))
+		cdb[0], cdb[1], cdb[8] = 0xfb, 0x06, 0
+		le.PutUint16(cdb[9:11], firmware.UFWCRC(data))
 	}
 
-	return c, nil
+	return cdb, nil
 }
 
-func verifyRAM(ctx context.Context, exchange func(context.Context, bool, [16]byte, []byte) error) error {
-	if exchange == nil {
+// verifyRAM writes random bytes to the probe block, reads them back and
+// restores what was there.
+func verifyRAM(ctx context.Context, xfer exchange) error {
+	if xfer == nil {
 		return errors.New("missing SI RAM transport")
 	}
 
-	transfer := func(out bool, buf []byte) error {
+	transfer := func(out bool, block []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		c, err := ramProbeCDB(out, buf)
+		cdb, err := ramProbeCDB(out, block)
 		if err != nil {
 			return err
 		}
 
-		return exchange(ctx, out, c, buf)
+		return xfer(ctx, out, cdb, block)
 	}
 
 	first, second := make([]byte, ramProbeSize), make([]byte, ramProbeSize)

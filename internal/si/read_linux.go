@@ -43,9 +43,9 @@ func sgTransport(fd int, check func() error, writes *bool) exchange {
 			return fmt.Errorf("SI SG_IO: %w", err)
 		}
 
-		// The BR23 loader reports the full length as residual for some vendor
-		// commands even when all data arrived. Every caller therefore checks
-		// the reply itself: an echoed opcode or a byte-for-byte readback.
+		// The loader reports the full length as residual for some commands
+		// even when all data arrived. Every caller checks the reply itself:
+		// an echoed opcode or a readback.
 		if h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 || h.info&1 != 0 ||
 			(h.residual != 0 && h.residual != int32(len(data))) {
 			return fmt.Errorf("SI transport failure: status %d host %d driver %d resid %d", h.status, h.hostStatus, h.driverStatus, h.residual)

@@ -6,9 +6,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TokenElevation describes the effective process token, not mere membership
-// in the Administrators group. IsElevated fails closed if the token query
-// fails. No request for elevation or device I/O is made here.
+// processElevated tells whether the process runs elevated. Membership in the
+// Administrators group alone is not enough.
 func processElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 func requireAdmin(elevated bool) error {
@@ -21,9 +20,7 @@ func requireAdmin(elevated bool) error {
 
 func preflightEntry() error { return requireAdmin(processElevated()) }
 
-// Check again at the actual transition boundary, shared by both full SI
-// flash and standalone read-only backup. The callback never executes when
-// the token lacks elevation.
+// withAdmin calls enter only in an elevated process.
 func withAdmin(elevated func() bool, enter func() error) error {
 	if err := requireAdmin(elevated()); err != nil {
 		return err

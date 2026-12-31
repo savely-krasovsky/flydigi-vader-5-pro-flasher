@@ -19,9 +19,9 @@ type deviceAction func(xfer exchange, enable func(bool), check func() error) err
 // deviceAccess opens the chip at a USB location for one action.
 type deviceAccess func(ctx context.Context, location string, action deviceAction) error
 
-// A typed pre-write refusal is created only after verification of the running
-// public loader, two matching canary-prefilled complete reads, and a final
-// exact attachment check. It cannot be constructed by a flash-write failure.
+// preWriteRefusal is an update that stopped before the first erase, with the
+// loader verified and the chip still attached. The controller can then be
+// restarted safely. A failure during or after writing never has this type.
 type preWriteRefusal struct {
 	reason      error
 	backupSaved bool
@@ -30,6 +30,8 @@ type preWriteRefusal struct {
 func (e *preWriteRefusal) Error() string { return e.reason.Error() }
 func (e *preWriteRefusal) Unwrap() error { return e.reason }
 
+// checkedRefusal turns reason into a preWriteRefusal if the chip is still
+// attached and the update was not cancelled.
 func checkedRefusal(ctx context.Context, check func() error, reason error, backupSaved bool) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%v; cancelled; no flash erase/program, automatic reset not attempted: %w", reason, err)
@@ -45,7 +47,7 @@ func checkedRefusal(ctx context.Context, check func() error, reason error, backu
 // flashJob is one update. The inputs were verified and the exclusive backup
 // destination was reserved before entering BR23, so no file is reopened later.
 type flashJob struct {
-	sourceVersion uint16 // reported SI bound to the verified original device
+	sourceVersion uint16 // SI version the controller reported
 	loader        []byte
 	target        *firmware.Image
 	payload       []byte // of the target
@@ -95,9 +97,8 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			return err
 		}
 
-		// Unknown SI content still deserves a full private backup. The source
-		// digest gate accepts only exact known physical payloads and no
-		// confirmation is offered on refusal.
+		// The backup is saved even if the contents are unknown. The update is
+		// then refused right away, before any confirmation.
 		if err := j.save(before); err != nil {
 			return checkedRefusal(ctx, check, fmt.Errorf("private SI backup could not be saved and verified: %w", err), false)
 		}
@@ -162,9 +163,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 
 		expected := bytes.Clone(before)
 		copy(expected[:firmware.SIFlashSize], j.payload)
-		// All target bytes and preserved tail are known. With write gate
-		// disabled, validate every byte against its expected-relative canary;
-		// only a transient read transaction may restart, never the program.
+		// Every byte is known now: the target, then the tail of the backup.
 		if err := compareFlash(ctx, xfer, check, &identity, expected, retryable, postWriteComparison); err != nil {
 			return fmt.Errorf("program finished but postflight verification failed; keep power connected, do not retry writes or reset: %w", err)
 		}
@@ -180,6 +179,8 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 	return err
 }
 
+// validateOptionalSource checks the factory image the user passed as the
+// installed version. A version without a factory image takes none.
 func validateOptionalSource(path string, source uint16) error {
 	v, ok := findVariant(source)
 	if !ok {

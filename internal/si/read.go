@@ -15,42 +15,59 @@ import (
 
 var le = binary.LittleEndian
 
+// The loader is br23loader.bin of jl-uboot-tool, supplied by the user. Builds
+// do not contain it: the copy in internal/testkit/testdata is only read by
+// the tests.
 const (
 	loaderSHA256      = "7384429e33ee1f340fbffe46aa928a0099c163e1374a40f6f9f27468a6f16ddf"
 	loaderSize        = 11264
 	physicalFlashSize = 524288
 )
 
-// Public jl-uboot-tool protocol and user-supplied BR23 loader blob.
-// No DLL execution or extraction, and no loader binary in the builds: the
-// copy in internal/testkit/testdata is only read by the tests.
-// Host side uses only the explicitly tagged, independently verified commands.
-type exchange func(context.Context, bool, [16]byte, []byte) error
+// Commands of the BR23 ROM and of the loader it starts, as in jl-uboot-tool.
+const (
+	opErase       = 0xfb01 // erase one flash sector
+	opProgram     = 0xfb04 // program flash
+	opRAMWrite    = 0xfb06
+	opJump        = 0xfb08 // start the code in RAM
+	opNORIdentity = 0xfc0a
+	opRunApp      = 0xfc0c // leave the loader and start the firmware
+	opCheckCRC    = 0xfc13 // a plan step only: compare the CRC of a range
+	opBufferSize  = 0xfc14
+	opFlashRead   = 0xfd05
+	opRAMRead     = 0xfd07
+)
 
+// exchange sends one command block to the chip and moves its data. out is
+// true when the data goes to the chip.
+type exchange func(ctx context.Context, out bool, cdb [16]byte, data []byte) error
+
+// loaderCDB builds a command block. The bytes a command does not use are 0xff.
 func loaderCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
-	var c [16]byte
-	for i := range c {
-		c[i] = 0xff
+	var cdb [16]byte
+	for i := range cdb {
+		cdb[i] = 0xff
 	}
 
-	binary.BigEndian.PutUint16(c[:2], op)
+	binary.BigEndian.PutUint16(cdb[:2], op)
 
 	switch op {
-	case 0xfb06, 0xfd07, 0xfd05, 0xfb08, 0xfb04:
-		binary.BigEndian.PutUint32(c[2:6], address)
-		binary.BigEndian.PutUint16(c[6:8], size)
+	case opRAMWrite, opRAMRead, opFlashRead, opJump, opProgram:
+		binary.BigEndian.PutUint32(cdb[2:6], address)
+		binary.BigEndian.PutUint16(cdb[6:8], size)
 
-		if op == 0xfb06 || op == 0xfb04 {
-			c[8] = 0
-			le.PutUint16(c[9:11], firmware.UFWCRC(data))
+		if op == opRAMWrite || op == opProgram {
+			cdb[8] = 0
+			le.PutUint16(cdb[9:11], firmware.UFWCRC(data))
 		}
-	case 0xfb01, 0xfc0c:
-		binary.BigEndian.PutUint32(c[2:6], address)
+	case opErase, opRunApp:
+		binary.BigEndian.PutUint32(cdb[2:6], address)
 	}
 
-	return c
+	return cdb
 }
 
+// verifyOpenLoader accepts only the pinned loader.
 func verifyOpenLoader(blob []byte) error {
 	if len(blob) != loaderSize || fmt.Sprintf("%x", sha256.Sum256(blob)) != loaderSHA256 {
 		return errors.New("unverified local BR23 loader blob")
@@ -59,9 +76,7 @@ func verifyOpenLoader(blob []byte) error {
 	return nil
 }
 
-// Only the NOR identities in norIDs are accepted.
-// This does not relax the loader checksum, physical flash size, source digest,
-// target image, readback or transport guards.
+// validateNORIdentity accepts only the flash chips listed in norIDs.
 func validateNORIdentity(reply []byte) error {
 	if len(reply) != 16 {
 		return fmt.Errorf("unexpected target NOR identity response length %d (want 16)", len(reply))
@@ -75,8 +90,8 @@ func validateNORIdentity(reply []byte) error {
 	return nil
 }
 
-// Upload only a pinned, publicly distributed RAM loader, verify each packet,
-// and check the NOR identity. It issues no erase, program or key writes itself.
+// prepareLoader uploads the pinned loader into RAM, reads every block back,
+// starts it and checks the flash chip. It does not write to flash.
 func prepareLoader(ctx context.Context, loader []byte, xfer exchange) error {
 	if err := verifyOpenLoader(loader); err != nil {
 		return err
@@ -87,25 +102,25 @@ func prepareLoader(ctx context.Context, loader []byte, xfer exchange) error {
 	}
 
 	for i := 0; i < len(loader); i += 512 {
-		a := loaderAddress + uint32(i)
+		addr := loaderAddress + uint32(i)
 
-		b := bytes.Clone(loader[i : i+512])
-		if err := xfer(ctx, true, loaderCDB(0xfb06, a, 512, b), b); err != nil {
-			return fmt.Errorf("RAM loader write at %#x: %w", a, err)
+		block := bytes.Clone(loader[i : i+512])
+		if err := xfer(ctx, true, loaderCDB(opRAMWrite, addr, 512, block), block); err != nil {
+			return fmt.Errorf("RAM loader write at %#x: %w", addr, err)
 		}
 
 		back := make([]byte, 512)
-		if err := xfer(ctx, false, loaderCDB(0xfd07, a, 512, nil), back); err != nil {
-			return fmt.Errorf("RAM loader readback at %#x: %w", a, err)
+		if err := xfer(ctx, false, loaderCDB(opRAMRead, addr, 512, nil), back); err != nil {
+			return fmt.Errorf("RAM loader readback at %#x: %w", addr, err)
 		}
 
-		if !bytes.Equal(b, back) {
-			return fmt.Errorf("RAM loader readback mismatch at %#x; no jump", a)
+		if !bytes.Equal(block, back) {
+			return fmt.Errorf("RAM loader readback mismatch at %#x; no jump", addr)
 		}
 	}
 
 	reply := make([]byte, 16)
-	if err := xfer(ctx, false, loaderCDB(0xfb08, loaderAddress, 1, nil), reply); err != nil {
+	if err := xfer(ctx, false, loaderCDB(opJump, loaderAddress, 1, nil), reply); err != nil {
 		return fmt.Errorf("RAM loader jump: %w", err)
 	}
 
@@ -122,13 +137,15 @@ func prepareLoader(ctx context.Context, loader []byte, xfer exchange) error {
 	return nil
 }
 
+// loaderIdentity is what the running loader reports about itself.
 type loaderIdentity struct{ norID, bufferSize uint32 }
 
+// queryLoader asks the running loader for the flash chip and its buffer size.
 func queryLoader(ctx context.Context, xfer exchange) (loaderIdentity, error) {
 	var id loaderIdentity
 
 	reply := make([]byte, 16)
-	if err := xfer(ctx, false, loaderCDB(0xfc0a, 0, 0, nil), reply); err != nil {
+	if err := xfer(ctx, false, loaderCDB(opNORIdentity, 0, 0, nil), reply); err != nil {
 		return id, err
 	}
 
@@ -139,7 +156,7 @@ func queryLoader(ctx context.Context, xfer exchange) (loaderIdentity, error) {
 	id.norID = le.Uint32(reply[4:8])
 	clear(reply)
 
-	if err := xfer(ctx, false, loaderCDB(0xfc14, 0, 0, nil), reply); err != nil {
+	if err := xfer(ctx, false, loaderCDB(opBufferSize, 0, 0, nil), reply); err != nil {
 		return id, err
 	}
 
@@ -152,20 +169,21 @@ func queryLoader(ctx context.Context, xfer exchange) (loaderIdentity, error) {
 	return id, nil
 }
 
+// verifyRunningLoader checks the flash chip and buffer size of the loader.
 func verifyRunningLoader(ctx context.Context, xfer exchange) error {
 	_, err := queryLoader(ctx, xfer)
 	return err
 }
 
+// readPrewriteCanary is readPrewriteBound without a known loader identity.
 func readPrewriteCanary(ctx context.Context, xfer exchange, check func() error) ([]byte, error) {
 	var identity loaderIdentity
 	return readPrewriteBound(ctx, xfer, check, &identity, retryablePrewriteRead)
 }
 
-// Track the exact same queried NOR identity and buffer across the original
-// and post-confirmation reads as well as a single safe retry. An empty value
-// is populated only on the first successful identity query. No mutation may
-// occur in this function; the production caller invokes it before enabling.
+// verifyLoaderBinding checks that the chip is still attached and that the
+// running loader reports the flash chip and buffer size it reported first. An
+// empty identity is filled by the first call.
 func verifyLoaderBinding(ctx context.Context, xfer exchange, check func() error, identity *loaderIdentity) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -189,6 +207,8 @@ func verifyLoaderBinding(ctx context.Context, xfer exchange, check func() error,
 	return check()
 }
 
+// readPrewriteBound reads the whole flash with readFlashCanary and checks the
+// running loader before and after.
 func readPrewriteBound(
 	ctx context.Context,
 	xfer exchange,
@@ -213,14 +233,8 @@ func readPrewriteBound(
 	return data, nil
 }
 
-// The original source already has two independent matching full reads and
-// an atomic read-back-verified backup. Before erase/program we need one
-// fresh complete comparison to THAT exact source. Fill each incoming byte
-// with its own expected byte XOR a nonzero mask; an untouched/partial byte
-// cannot equal the expected byte. No extra full pass is needed to detect
-// stale prefill, since unlike the initial discovery we know every expected
-// byte. On a transient error start again from address zero with a different
-// nonzero mask. A single mismatched byte is an immediate refusal, no retry.
+// confirmBackupStillExact reads the whole flash once more after the
+// confirmation and compares it with the backup. See compareFlash.
 func confirmBackupStillExact(
 	ctx context.Context,
 	xfer exchange,
@@ -248,16 +262,20 @@ var (
 	}
 )
 
+// compareFlash reads the whole flash and compares it with want page by page.
+// Each buffer is prefilled with the expected bytes XOR a mask, so a byte that
+// the transfer left untouched cannot pass. A retryable error restarts the
+// comparison from address zero with another mask. A differing byte is final.
 func compareFlash(
 	ctx context.Context,
 	xfer exchange,
 	check func() error,
 	identity *loaderIdentity,
-	before []byte,
+	want []byte,
 	retryable func(error) bool,
-	c comparison,
+	texts comparison,
 ) error {
-	if len(before) != physicalFlashSize || *identity == (loaderIdentity{}) {
+	if len(want) != physicalFlashSize || *identity == (loaderIdentity{}) {
 		return errors.New("missing full verified SI source or original loader identity")
 	}
 
@@ -277,26 +295,26 @@ func compareFlash(
 		pass++
 
 		page := make([]byte, 256)
-		for off := 0; off < len(before); off += len(page) {
+		for off := 0; off < len(want); off += len(page) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 
-			expected := before[off : off+len(page)]
+			expected := want[off : off+len(page)]
 			for i, v := range expected {
 				page[i] = v ^ mask
 			}
 
-			if err := xfer(ctx, false, loaderCDB(0xfd05, uint32(off), 256, nil), page); err != nil {
-				return nil, fmt.Errorf("%s at %#x: %w", c.stage, off, err)
+			if err := xfer(ctx, false, loaderCDB(opFlashRead, uint32(off), 256, nil), page); err != nil {
+				return nil, fmt.Errorf("%s at %#x: %w", texts.stage, off, err)
 			}
 
 			if !bytes.Equal(page, expected) {
-				return nil, fmt.Errorf("%s at page %#x", c.mismatch, off)
+				return nil, fmt.Errorf("%s at page %#x", texts.mismatch, off)
 			}
 
 			if (off+len(page))%(64*1024) == 0 {
-				fmt.Fprintf(messages, "%s: %d / %d KiB.\n", c.progress, (off+len(page))/1024, len(before)/1024)
+				fmt.Fprintf(messages, "%s: %d / %d KiB.\n", texts.progress, (off+len(page))/1024, len(want)/1024)
 			}
 		}
 
@@ -309,11 +327,12 @@ func compareFlash(
 	return verify()
 }
 
+// readFlash reads the whole flash twice and returns it if both passes agree.
 func readFlash(ctx context.Context, xfer exchange) ([]byte, error) {
 	read := func() ([]byte, error) {
 		data := make([]byte, physicalFlashSize)
 		for i := 0; i < len(data); i += 256 {
-			if err := xfer(ctx, false, loaderCDB(0xfd05, uint32(i), 256, nil), data[i:i+256]); err != nil {
+			if err := xfer(ctx, false, loaderCDB(opFlashRead, uint32(i), 256, nil), data[i:i+256]); err != nil {
 				return nil, fmt.Errorf("read flash at %#x: %w", i, err)
 			}
 		}
@@ -340,14 +359,14 @@ func readFlash(ctx context.Context, xfer exchange) ([]byte, error) {
 	return first, nil
 }
 
-// Unlike the flash path, standalone backup may legitimately see unknown
-// content. Opposite prefill canaries catch untouched or partial read buffers
-// even if a vendor residual quirk reports a successful full transfer.
+// readFlashCanary reads the whole flash twice into buffers prefilled with
+// different bytes. Unlike compareFlash it does not know the contents, so a
+// byte that a transfer left untouched shows up as a difference of the passes.
 func readFlashCanary(ctx context.Context, xfer exchange) ([]byte, error) {
 	read := func(canary byte) ([]byte, error) {
 		data := bytes.Repeat([]byte{canary}, physicalFlashSize)
 		for i := 0; i < len(data); i += 256 {
-			if err := xfer(ctx, false, loaderCDB(0xfd05, uint32(i), 256, nil), data[i:i+256]); err != nil {
+			if err := xfer(ctx, false, loaderCDB(opFlashRead, uint32(i), 256, nil), data[i:i+256]); err != nil {
 				return nil, fmt.Errorf("backup read flash at %#x: %w", i, err)
 			}
 
@@ -376,6 +395,7 @@ func readFlashCanary(ctx context.Context, xfer exchange) ([]byte, error) {
 	return first, nil
 }
 
+// readPhysicalFlash starts the loader and reads the whole flash.
 func readPhysicalFlash(ctx context.Context, loader []byte, xfer exchange) ([]byte, error) {
 	if err := prepareLoader(ctx, loader, xfer); err != nil {
 		return nil, err
@@ -384,6 +404,7 @@ func readPhysicalFlash(ctx context.Context, loader []byte, xfer exchange) ([]byt
 	return readFlash(ctx, xfer)
 }
 
+// saveFlash writes data to a new file. It refuses to overwrite.
 func saveFlash(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

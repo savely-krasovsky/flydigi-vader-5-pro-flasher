@@ -14,9 +14,9 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-// A prior backup is supplied with its exact recorded SHA-256, which must
-// match the complete private file. The untouched tail comes from that backup
-// and the expected prefix comes from the exact whitelisted factory target.
+// expectedWrittenStock is the flash an update to target leaves behind: the
+// factory payload followed by the tail of the backup taken before it. The
+// backup must have the SHA-256 that was printed when it was saved.
 func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA string) ([]byte, error) {
 	expectedHash, err := hex.DecodeString(backupSHA)
 	if err != nil || len(expectedHash) != sha256.Size || len(before) != physicalFlashSize {
@@ -53,25 +53,29 @@ func verifiedStockSourceForTarget(before []byte, target uint16) bool {
 	return false
 }
 
-// No loader blob, RAM write/jump, enable-write callback invocation or reset.
-// Only the already-running NOR/buffer replies, exact USB interface binding,
-// and expected 512KiB read-only byte comparison. Original normal UID is not
-// present in BR23; verify it after a separately authorized guarded restart.
-func verifyWrittenWith(ctx context.Context, location string, expected []byte, access deviceAccess, retryable func(error) bool) error {
+// verifyWrittenWith compares the flash with expected through a loader that
+// is already running. It uploads nothing, writes nothing and does not restart
+// the chip.
+func verifyWrittenWith(
+	ctx context.Context,
+	location string,
+	expected []byte,
+	access deviceAccess,
+	retryable func(error) bool,
+) error {
 	if location == "" || len(expected) != physicalFlashSize {
 		return errors.New("exact original USB location and full expected bytes required")
 	}
 
 	err := access(ctx, location, func(xfer exchange, _ func(bool), check func() error) error {
-		// Strict allowlist wrapper prevents accidental RAM/reset/flash opcodes,
-		// even if future shared helper code changes.
-		readOnly := func(ctx context.Context, out bool, c [16]byte, data []byte) error {
-			op := binary.BigEndian.Uint16(c[:2])
-			if out || op != 0xfc0a && op != 0xfc14 && op != 0xfd05 {
+		// Only the two queries and the flash read get through.
+		readOnly := func(ctx context.Context, out bool, cdb [16]byte, data []byte) error {
+			op := binary.BigEndian.Uint16(cdb[:2])
+			if out || op != opNORIdentity && op != opBufferSize && op != opFlashRead {
 				return errors.New("read-only verification blocked a non-query operation")
 			}
 
-			return xfer(ctx, out, c, data)
+			return xfer(ctx, out, cdb, data)
 		}
 
 		var identity loaderIdentity

@@ -16,8 +16,9 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
-// Refuse to alter interface defaults on a bus with unrelated devices.
-// Only the target, its ancestor hub chain and the root hub may be present.
+// isolatedUSBTree tells whether the bus holds only the target, the hubs above
+// it and the root hub. Interface authorization is switched for the whole bus,
+// so other devices on it would be affected.
 func isolatedUSBTree(entries []string, target string) bool {
 	if target == "" || strings.Contains(target, ":") {
 		return false
