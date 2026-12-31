@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -19,7 +18,7 @@ func TestWrittenExpectedStock(t *testing.T) {
 	before3518 := legacyMockFlash(stock3518Payload(t))
 
 	t.Run("upgrade", func(t *testing.T) {
-		checkWrittenStock(t, before3518, os.Getenv("VADER5_SI_3605"))
+		checkWrittenStock(t, before3518, testkit.Stock(t, "si_chip_V3605.ufw"))
 	})
 	t.Run("rollback", func(t *testing.T) {
 		checkWrittenStock(t, before3605, getFixture3518(t))

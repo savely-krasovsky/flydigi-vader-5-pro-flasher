@@ -3,27 +3,23 @@ package si
 import (
 	"bytes"
 	"crypto/sha256"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 	"os"
 	"testing"
-
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestSourceDigestFromFactory(t *testing.T) {
-	p := os.Getenv("VADER5_SI_3518")
-	if p == "" {
-		t.Skip("stock payload not provided")
-	}
-
+	p := testkit.Stock(t, "si_chip_V3518.ufw")
 	if err := validateOptionalSource(p, 0x3518); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestSourceDigestFromReadback(t *testing.T) {
-	p, dump := os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_NATIVE_SI_3518")
-	if p == "" || dump == "" {
-		t.Skip("stock 3518 UFW and physical readback required")
+	p, dump := testkit.Stock(t, "si_chip_V3518.ufw"), os.Getenv("VADER5_NATIVE_SI_3518")
+	if dump == "" {
+		t.Skip("physical readback required")
 	}
 
 	im, err := firmware.Read(p)
@@ -73,10 +69,7 @@ func TestOptionalSourceValidation(t *testing.T) {
 }
 
 func TestReverseStockDigest(t *testing.T) {
-	p := os.Getenv("VADER5_SI_3605")
-	if p == "" {
-		t.Skip("stock payload not provided")
-	}
+	p := testkit.Stock(t, "si_chip_V3605.ufw")
 
 	im, err := firmware.Read(p)
 	if err != nil {

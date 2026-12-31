@@ -5,6 +5,8 @@ package main
 import (
 	"os"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestEmbeddedSIComponents(t *testing.T) {
@@ -23,9 +25,9 @@ func TestEmbeddedSIComponents(t *testing.T) {
 		}
 
 		t.Run(version, func(t *testing.T) {
-			stock, app := os.Getenv("VADER5_SI_"+version), os.Getenv("VADER5_SI_APP_"+version)
-			if stock == "" || app == "" {
-				t.Skip("requires stock UFW and original application")
+			stock, app := testkit.Stock(t, "si_chip_V"+version+".ufw"), os.Getenv("VADER5_SI_APP_"+version)
+			if app == "" {
+				t.Skip("requires the original application")
 			}
 
 			checkPackSIFile(t, app, "", stock)

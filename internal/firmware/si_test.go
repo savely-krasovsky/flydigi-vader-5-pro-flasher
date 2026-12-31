@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func editUFWEntry(b []byte, i int, edit func([]byte)) {
@@ -200,19 +202,14 @@ func checkAppRebuild(t *testing.T, img *Image) {
 
 func TestFactorySI(t *testing.T) {
 	for _, tc := range []struct {
-		env  string
+		file string
 		want uint16
 	}{
-		{"VADER5_SI_3518", 0x3518},
-		{"VADER5_SI_3605", 0x3605},
+		{"si_chip_V3518.ufw", 0x3518},
+		{"si_chip_V3605.ufw", 0x3605},
 	} {
-		t.Run(tc.env, func(t *testing.T) {
-			path := os.Getenv(tc.env)
-			if path == "" {
-				t.Skip("set " + tc.env + " to the stock UFW")
-			}
-
-			img, err := Read(path)
+		t.Run(tc.file, func(t *testing.T) {
+			img, err := Read(testkit.Stock(t, tc.file))
 			if err != nil {
 				t.Fatal(err)
 			}

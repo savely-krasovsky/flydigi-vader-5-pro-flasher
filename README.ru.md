@@ -158,9 +158,8 @@ go test ./...
 go build -trimpath .
 ```
 
-Тесты работают с имитацией устройств. Чтобы проверить и заводские образы, укажите
-пути к ним в `VADER5_MAIN_7228`, `VADER5_MAIN_7154`, `VADER5_RF_1048` и
-`VADER5_DONGLE_0485`. Отправка тега `v*` публикует релиз через
+Тесты работают с имитацией устройств и заводскими образами из
+[`internal/testkit/testdata`](internal/testkit/testdata/). Отправка тега `v*` публикует релиз через
 [GoReleaser](https://goreleaser.com).
 
 ## Благодарности

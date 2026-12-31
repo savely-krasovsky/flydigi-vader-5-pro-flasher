@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"testing"
 
@@ -52,21 +51,16 @@ func checkStream(t *testing.T, data []byte, want string) {
 // Original images are optional and never bundled with the tool.
 func TestFactoryImages(t *testing.T) {
 	for _, tc := range []struct {
-		env  string
+		file string
 		kind firmware.Target
 		crc  uint32
 		hash string
 	}{
-		{"VADER5_RF_1048", firmware.RF, 0x24040e04, "e24144d7a69b25cbea5da71d1930d0533c5e98e92ac642b08fe89f6c578144e1"},
-		{"VADER5_DONGLE_0485", firmware.Dongle, 0xf595a2b1, "5f6579f54732dff5a40ee12686efffff17be5430e860d042a0a132c0a67312e8"},
+		{"rf_chip_V1048.bin", firmware.RF, 0x24040e04, "e24144d7a69b25cbea5da71d1930d0533c5e98e92ac642b08fe89f6c578144e1"},
+		{"dongle_chip_V0485.bin", firmware.Dongle, 0xf595a2b1, "5f6579f54732dff5a40ee12686efffff17be5430e860d042a0a132c0a67312e8"},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
-			path := os.Getenv(tc.env)
-			if path == "" {
-				t.Skip("set " + tc.env + " to the stock .bin")
-			}
-
-			img, err := firmware.Read(path)
+			img, err := firmware.Read(testkit.Stock(t, tc.file))
 			if err != nil {
 				t.Fatal(err)
 			}

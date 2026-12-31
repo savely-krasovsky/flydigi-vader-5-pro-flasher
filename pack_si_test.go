@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestPackSIRejectsInvalidTemplate(t *testing.T) {
@@ -26,9 +28,9 @@ func TestPackSIRejectsInvalidTemplate(t *testing.T) {
 }
 
 func TestPackSIFile(t *testing.T) {
-	stock, app := os.Getenv("VADER5_SI_3605"), os.Getenv("VADER5_SI_APP_3605")
-	if stock == "" || app == "" {
-		t.Skip("requires stock 3605 UFW and the tagged application")
+	stock, app := testkit.Stock(t, "si_chip_V3605.ufw"), os.Getenv("VADER5_SI_APP_3605")
+	if app == "" {
+		t.Skip("requires the tagged application")
 	}
 
 	checkPackSIFile(t, app, stock, stock)

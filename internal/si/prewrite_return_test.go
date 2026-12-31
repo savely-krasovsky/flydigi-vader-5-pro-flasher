@@ -78,10 +78,7 @@ func TestRefusalRecovery(t *testing.T) {
 // no physical transport, no private firmware. The mock rejects any erase or
 // program attempt for unknown, declined or lost-attachment inputs.
 func TestRefusalMockTransport(t *testing.T) {
-	loaderPath, targetPath, sourcePath := os.Getenv("VADER5_OPEN_LOADER"), os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_SI_3605")
-	if loaderPath == "" || targetPath == "" || sourcePath == "" {
-		t.Skip("provide local pinned factory/public fixtures")
-	}
+	loaderPath, targetPath, sourcePath := testkit.Stock(t, "br23loader.bin"), testkit.Stock(t, "si_chip_V3518.ufw"), testkit.Stock(t, "si_chip_V3605.ufw")
 
 	blob, err := os.ReadFile(loaderPath)
 	if err != nil {

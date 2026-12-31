@@ -21,7 +21,8 @@ const (
 )
 
 // Public jl-uboot-tool protocol and user-supplied BR23 loader blob.
-// No DLL execution or extraction, and no loader binary redistributed.
+// No DLL execution or extraction, and no loader binary in the builds: the
+// copy in internal/testkit/testdata is only read by the tests.
 // Host side uses only the explicitly tagged, independently verified commands.
 type exchange func(context.Context, bool, [16]byte, []byte) error
 

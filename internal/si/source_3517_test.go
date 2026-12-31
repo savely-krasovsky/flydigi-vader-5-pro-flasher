@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
-	"os"
-	"testing"
-
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
+	"os"
+	"testing"
 )
 
 func legacy3517Fixture(t *testing.T) []byte {
@@ -93,10 +93,7 @@ func Test3517PhysicalGuardAndExpectedWritten(t *testing.T) {
 		t.Fatal("private tail mistakenly included in prefix digest")
 	}
 
-	p := os.Getenv("VADER5_SI_3605")
-	if p == "" {
-		t.Skip("needs exact target")
-	}
+	p := testkit.Stock(t, "si_chip_V3605.ufw")
 
 	target, e := firmware.Read(p)
 	if e != nil {

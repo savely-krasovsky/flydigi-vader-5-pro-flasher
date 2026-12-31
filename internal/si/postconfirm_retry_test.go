@@ -208,21 +208,15 @@ func TestPostConfirmFullTransactionRetry(t *testing.T) {
 }
 
 func getFixture3518(t *testing.T) string {
-	p := os.Getenv("VADER5_SI_3518")
-	if p == "" {
-		t.Skip("stock 3518 fixture not supplied")
-	}
+	t.Helper()
 
-	return p
+	return testkit.Stock(t, "si_chip_V3518.ufw")
 }
 
 func getFixtureLoader(t *testing.T) string {
-	p := os.Getenv("VADER5_OPEN_LOADER")
-	if p == "" {
-		t.Skip("public loader fixture not supplied")
-	}
+	t.Helper()
 
-	return p
+	return testkit.Stock(t, "br23loader.bin")
 }
 
 func readFixtureBlob(t *testing.T, p string) []byte {

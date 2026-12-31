@@ -62,10 +62,7 @@ func TestOpenReadUnverifiedLoaderNeverTouchesTransport(t *testing.T) {
 }
 
 func TestOpenReadSimulation(t *testing.T) {
-	path := os.Getenv("VADER5_OPEN_LOADER")
-	if path == "" {
-		t.Skip("local public loader fixture not provided")
-	}
+	path := testkit.Stock(t, "br23loader.bin")
 
 	blob, err := os.ReadFile(path)
 	if err != nil {
@@ -111,9 +108,9 @@ func TestOpenReadSimulation(t *testing.T) {
 func TestNativeReadStockPayload(t *testing.T) {
 	dumpPath := os.Getenv("VADER5_NATIVE_SI_3518")
 
-	imagePath := os.Getenv("VADER5_SI_3518")
-	if dumpPath == "" || imagePath == "" {
-		t.Skip("local physical read and stock image fixtures not provided")
+	imagePath := testkit.Stock(t, "si_chip_V3518.ufw")
+	if dumpPath == "" {
+		t.Skip("local physical read not provided")
 	}
 
 	dump, err := os.ReadFile(dumpPath)

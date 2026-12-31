@@ -153,8 +153,8 @@ go test ./...
 go build -trimpath .
 ```
 
-Tests use simulated devices. Set `VADER5_MAIN_7228`, `VADER5_MAIN_7154`,
-`VADER5_RF_1048` and `VADER5_DONGLE_0485` to factory image files to test those too.
+Tests use simulated devices and the factory images in
+[`internal/testkit/testdata`](internal/testkit/testdata/).
 Pushing a `v*` tag publishes a release with [GoReleaser](https://goreleaser.com).
 
 ## Credits

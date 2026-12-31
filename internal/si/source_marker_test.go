@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 	"os"
 	"testing"
-
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 func TestVerifiedPhysicalSourceDigest(t *testing.T) {
@@ -148,10 +148,7 @@ func TestAlternate3518MockUpgrade(t *testing.T) {
 }
 
 func runExactLegacyMockUpgrade(t *testing.T, before []byte, source uint16) {
-	p := os.Getenv("VADER5_SI_3605")
-	if p == "" {
-		t.Skip("requires stock 3605 UFW")
-	}
+	p := testkit.Stock(t, "si_chip_V3605.ufw")
 
 	target, err := firmware.Read(p)
 	if err != nil {

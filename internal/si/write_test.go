@@ -44,7 +44,7 @@ func TestOpenWritePlanSimulation(t *testing.T) {
 		target[i] = byte(i/512 + 7)
 	}
 
-	if oldpath, newpath, dump := os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_SI_3605"), os.Getenv("VADER5_NATIVE_SI_3518"); oldpath != "" && newpath != "" && dump != "" {
+	if oldpath, newpath, dump := testkit.Stock(t, "si_chip_V3518.ufw"), testkit.Stock(t, "si_chip_V3605.ufw"), os.Getenv("VADER5_NATIVE_SI_3518"); dump != "" {
 		old, err := firmware.Read(oldpath)
 		if err != nil {
 			t.Fatal(err)

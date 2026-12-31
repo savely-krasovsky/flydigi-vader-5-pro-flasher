@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/testkit"
 )
 
 func TestPrepareRejectsBadInput(t *testing.T) {
@@ -44,10 +46,7 @@ func TestInstallKeepsExistingFiles(t *testing.T) {
 }
 
 func TestPrepareBothVersions(t *testing.T) {
-	old, current := os.Getenv("VADER5_SI_3518"), os.Getenv("VADER5_SI_3605")
-	if old == "" || current == "" {
-		t.Skip("requires both stock UFWs")
-	}
+	old, current := testkit.Stock(t, "si_chip_V3518.ufw"), testkit.Stock(t, "si_chip_V3605.ufw")
 
 	dir := t.TempDir()
 	if err := prepare(dir, []string{old, current}); err != nil {

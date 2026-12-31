@@ -15,10 +15,7 @@ import (
 func compatTestPayload(t *testing.T) ([]byte, []byte) {
 	t.Helper()
 
-	p := os.Getenv("VADER5_SI_3605")
-	if p == "" {
-		t.Skip("requires stock 3605 UFW")
-	}
+	p := testkit.Stock(t, "si_chip_V3605.ufw")
 
 	im, err := firmware.Read(p)
 	if err != nil {
@@ -125,11 +122,7 @@ func TestCompatibleLighting(t *testing.T) {
 }
 
 func TestCompatibleSourceOptIn(t *testing.T) {
-	p := os.Getenv("VADER5_SI_3605")
-	if p == "" {
-		t.Skip("requires stock 3605 UFW")
-	}
-
+	p := testkit.Stock(t, "si_chip_V3605.ufw")
 	for _, tc := range []struct {
 		path          string
 		version       uint16
@@ -151,13 +144,9 @@ func TestCompatibleMockSameVersionRestore(t *testing.T) { runCompatibleMock(t, t
 func runCompatibleMock(t *testing.T, same bool) {
 	full, ref := compatTestPayload(t)
 
-	lp, tp := os.Getenv("VADER5_OPEN_LOADER"), os.Getenv("VADER5_SI_3518")
+	lp, tp := testkit.Stock(t, "br23loader.bin"), testkit.Stock(t, "si_chip_V3518.ufw")
 	if same {
-		tp = os.Getenv("VADER5_SI_3605")
-	}
-
-	if lp == "" || tp == "" {
-		t.Skip("requires stock 3518 UFW and public loader")
+		tp = testkit.Stock(t, "si_chip_V3605.ufw")
 	}
 
 	blob, err := os.ReadFile(lp)
