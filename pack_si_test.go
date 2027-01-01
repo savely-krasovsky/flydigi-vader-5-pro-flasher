@@ -62,3 +62,29 @@ func checkPackSIFile(t *testing.T, app, template, stock string) {
 		t.Fatal("repacked UFW differs from the original")
 	}
 }
+
+func TestPackSICustomFile(t *testing.T) {
+	stock, dir := testkit.Stock(t, "si_chip_V3605.ufw"), t.TempDir()
+
+	app := filepath.Join(dir, "si.bin")
+	if err := os.WriteFile(app, bytes.Repeat([]byte{0x21, 0x43}, 100000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	o := options{cmd: "pack-si", source: stock, path: app, output: filepath.Join(dir, "out.ufw")}
+	if err := execute(t.Context(), o); err == nil {
+		t.Fatal("a custom application was packed without --custom")
+	}
+
+	o.custom = true
+	if err := execute(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+
+	// Neither verify nor flash reads what only flash-si-open --custom may write.
+	for _, cmd := range []string{"verify", "flash"} {
+		if err := execute(t.Context(), options{cmd: cmd, path: o.output, dry: true}); err == nil {
+			t.Fatal(cmd, "took a custom SI image")
+		}
+	}
+}

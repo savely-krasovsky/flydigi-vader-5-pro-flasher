@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"syscall"
 
@@ -38,6 +39,10 @@ type options struct {
 	compatibleLightingSource bool
 
 	backupSHA string
+	// custom marks a developer image: a flag of pack-si, and the factory
+	// 3.6.0.5 UFW that flash-si-open checks one against.
+	custom    bool
+	reference string
 	// Flash range of a dump.
 	start, size uint32
 }
@@ -149,11 +154,44 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 				},
 			},
 			{
+				Name:  "enter-si-loader",
+				Usage: "developer: switch the SI chip of the wired F5 to BR23 mode and leave it there; no flash access",
+				Flags: []cli.Flag{&cli.BoolFlag{Name: "current-main", Usage: "allow the entry from Main 7.2.2.8, as for backup-si"}},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 0 {
+						return errors.New("enter-si-loader takes no arguments")
+					}
+
+					return execute(ctx, options{cmd: "enter-si-loader", backupCurrent: c.Bool("current-main")})
+				},
+			},
+			{
+				Name:      "flash-si-open",
+				Usage:     "developer: back up and write an SI chip that is already in BR23 mode, whatever firmware it holds",
+				ArgsUsage: "USB_PORT LOADER IMAGE.ufw BACKUP",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "custom", Usage: "factory SI 3.6.0.5 UFW; allows an IMAGE that differs from it in the application only"},
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					a := c.Args().Slice()
+					if len(a) != 4 || slices.Contains(a, "") {
+						return errors.New("flash-si-open requires the USB port, the local pinned loader, the image and a new backup path")
+					}
+
+					if c.IsSet("custom") && c.String("custom") == "" {
+						return errors.New("--custom requires the factory SI 3.6.0.5 UFW")
+					}
+
+					return execute(ctx, options{cmd: "flash-si-open", path: a[0], loader: a[1], source: a[2], output: a[3], reference: c.String("custom")})
+				},
+			},
+			{
 				Name:      "pack-si",
 				Usage:     "rebuild a verified factory SI UFW offline from its application",
 				ArgsUsage: "APP.bin OUTPUT.ufw",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "template", Usage: "original SI UFW supplying the vendor components (overrides embedded files)"},
+					&cli.BoolFlag{Name: "custom", Usage: "developer: pack an application that is not a factory one into the 3.6.0.5 container"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.NArg() != 2 || c.Args().First() == "" || c.Args().Get(1) == "" {
@@ -164,7 +202,7 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 						return errors.New("--template requires an original SI UFW")
 					}
 
-					return execute(ctx, options{cmd: "pack-si", path: c.Args().First(), output: c.Args().Get(1), source: c.String("template")})
+					return execute(ctx, options{cmd: "pack-si", path: c.Args().First(), output: c.Args().Get(1), source: c.String("template"), custom: c.Bool("custom")})
 				},
 			},
 			{
@@ -286,6 +324,27 @@ func execute(ctx context.Context, o options) error {
 		defer cancel()
 
 		return si.VerifyWritten(ctx, o.path, o.source, o.output, o.backupSHA)
+	}
+
+	if o.cmd == "enter-si-loader" {
+		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+
+		return si.EnterLoader(ctx, o.backupCurrent)
+	}
+
+	if o.cmd == "flash-si-open" {
+		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+
+		return si.FlashOpen(ctx, si.OpenOptions{
+			Location:  o.path,
+			Loader:    o.loader,
+			Target:    o.source,
+			Reference: o.reference,
+			Backup:    o.output,
+			Confirm:   confirm,
+		})
 	}
 
 	if o.cmd == "reset-si-open-loader" {

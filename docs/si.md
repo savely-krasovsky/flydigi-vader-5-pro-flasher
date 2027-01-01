@@ -16,7 +16,8 @@ works on Windows and Linux only. Flydigi's own software can update it too.
   and marker from two matching full reads. Unknown 3.5.1.7 variants still
   fail before erase/program, after the backup. No source container or
   downgrade to 3.5.1.7 is supported.
-- Nothing else: other versions and custom SI images are refused.
+- Nothing else: other versions are refused, and custom SI images too, except by the
+  [developer commands](#custom-si-images).
 
 SI updates were tested on real controllers, here and in the first implementation
 in Vader5 Control 2.2.2. Mistakes are still possible, so keep the backup the tool
@@ -95,6 +96,24 @@ compatible, so all other changes are refused.
 
 If the firmware is already the factory one, the tool saves the backup and restarts
 the controller without writing.
+
+## Custom SI images
+
+For developing SI firmware. A custom image is the factory 3.6.0.5 container with
+another application: the boot code, the directory layout and every other file must be
+the factory's. `verify` and `flash` refuse it.
+
+```sh
+flydigi-vader-5-pro-flasher pack-si --custom --template si_chip_V3605.ufw si.bin si-custom.ufw
+flydigi-vader-5-pro-flasher enter-si-loader
+flydigi-vader-5-pro-flasher flash-si-open --custom si_chip_V3605.ufw USB_PORT br23loader.bin si-custom.ufw si-before.bin
+flydigi-vader-5-pro-flasher reset-si-open-loader USB_PORT
+```
+
+`enter-si-loader` switches the chip to BR23 mode, prints the port and leaves the chip
+there. `flash-si-open` works on a chip in that mode. It saves the flash whatever it
+holds, asks for the phrase, writes and compares. Without `--custom` it takes a factory
+file, which is the way back.
 
 ## Manual steps for developers
 

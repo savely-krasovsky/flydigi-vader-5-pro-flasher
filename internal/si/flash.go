@@ -62,6 +62,21 @@ type flashJob struct {
 
 	save    func([]byte) error
 	confirm func(*firmware.Image) error
+
+	// dev is the developer write to a chip that is already in BR23 mode. The
+	// installed firmware is saved but not judged, and the target may be a
+	// custom image, for which targetName stands in for the version.
+	dev        bool
+	targetName string
+}
+
+// name is what the messages call the target.
+func (j flashJob) name() string {
+	if j.targetName != "" {
+		return j.targetName
+	}
+
+	return firmware.FormatVersion(firmware.SIVersion(j.target))
 }
 
 // run backs up, confirms, writes and verifies. Only a read that fails with a
@@ -71,7 +86,9 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 	versionSource := j.sourceVersion
 
 	sameStockRestore := versionTarget == firmware.SI3605 && versionSource == firmware.SI3605 && len(j.reference) > 0
-	if !normalSourceAllowed(versionSource, versionTarget) && !sameStockRestore {
+	if j.dev {
+		sameStockRestore = false
+	} else if !normalSourceAllowed(versionSource, versionTarget) && !sameStockRestore {
 		return errors.New("unsupported pair of SI source and target")
 	}
 
@@ -124,7 +141,19 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			return checkedRefusal(ctx, check, errAlreadyFactory, true)
 		}
 
-		if !verifiedSourceFlash(before, versionSource) {
+		switch {
+		case j.dev:
+			if bytes.Equal(before[:firmware.SIFlashSize], j.payload) {
+				return checkedRefusal(ctx, check, errAlreadyFactory, true)
+			}
+
+			fmt.Fprintf(
+				messages,
+				"Developer mode: the installed SI is not checked. Its first %d bytes have SHA-256 %x.\n",
+				firmware.SIFlashSize,
+				sha256.Sum256(before[:firmware.SIFlashSize]),
+			)
+		case !verifiedSourceFlash(before, versionSource):
 			if len(j.reference) == 0 || versionSource != firmware.SI3605 {
 				return checkedRefusal(ctx, check, fmt.Errorf(
 					"the flash does not hold factory SI %s; nothing was written",
@@ -142,12 +171,15 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 			fmt.Fprintln(messages, "The flash holds SI 3.6.0.5 with changed lighting colors only.")
 		}
 
-		fmt.Fprintf(messages, "Installed SI %s recognized, full backup saved.\n", firmware.FormatVersion(versionSource))
+		if !j.dev {
+			fmt.Fprintf(messages, "Installed SI %s recognized, full backup saved.\n", firmware.FormatVersion(versionSource))
+		}
+
 		fmt.Fprintf(
 			messages,
 			"About to write %d bytes of SI %s. The other %d bytes of flash stay as they are.\n",
 			firmware.SIFlashSize,
-			firmware.FormatVersion(versionTarget),
+			j.name(),
 			physicalFlashSize-firmware.SIFlashSize,
 		)
 
@@ -207,7 +239,7 @@ func (j flashJob) run(ctx context.Context, location string, access deviceAccess,
 		fmt.Fprintf(
 			messages,
 			"SI %s written and verified byte for byte. The rest of the flash is unchanged.\n",
-			firmware.FormatVersion(versionTarget),
+			j.name(),
 		)
 
 		return nil
