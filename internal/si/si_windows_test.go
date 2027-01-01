@@ -2,9 +2,11 @@ package si
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -65,6 +67,70 @@ func TestWindowsReadinessErrorClassification(t *testing.T) {
 	} {
 		if transientStorageError(fmt.Errorf("DeviceIoControl: %w", tc.err)) != tc.ok {
 			t.Fatal(tc)
+		}
+	}
+}
+
+func TestRepeatTransfer(t *testing.T) {
+	transient := fmt.Errorf("DeviceIoControl: %w", windows.ERROR_GEN_FAILURE)
+	final := errors.New("wrong data")
+	ok := func() error { return nil }
+
+	for _, tc := range []struct {
+		name  string
+		fails []error
+		check error
+		calls int
+		want  error
+	}{
+		{"clean", nil, nil, 1, nil},
+		{"one transient error", []error{transient}, nil, 2, nil},
+		{"three transient errors", []error{transient, transient, transient}, nil, 4, nil},
+		{"always failing", []error{transient, transient, transient, transient}, nil, 4, transient},
+		{"another error", []error{final}, nil, 1, final},
+		{"reconnected", []error{transient}, final, 1, final},
+	} {
+		calls := 0
+		read := func() error {
+			calls++
+			if calls <= len(tc.fails) {
+				return tc.fails[calls-1]
+			}
+
+			return nil
+		}
+
+		check := ok
+		if tc.check != nil {
+			check = func() error { return tc.check }
+		}
+
+		err := repeatTransfer(context.Background(), "read", 0x1000, time.Second, read, check)
+		if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) || calls != tc.calls {
+			t.Fatalf("%s: %d reads, %v", tc.name, calls, err)
+		}
+	}
+}
+
+func TestRepeatable(t *testing.T) {
+	for _, tc := range []struct {
+		out  bool
+		op   uint16
+		want string
+	}{
+		{false, opFlashRead, "read"},
+		{false, opErase, "erase"},
+		{true, opProgram, "program"},
+		{true, opFlashRead, ""},
+		{false, opProgram, ""},
+		{true, opRAMWrite, ""},
+		{false, opRAMRead, ""},
+		{false, opJump, ""},
+		{false, opRunApp, ""},
+		{false, opNORIdentity, ""},
+	} {
+		if got := repeatable(tc.out, tc.op); got != tc.want {
+			t.Fatalf("%v %#x: %q", tc.out, tc.op, got)
 		}
 	}
 }

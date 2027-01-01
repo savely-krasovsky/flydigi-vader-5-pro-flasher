@@ -118,8 +118,10 @@ flydigi-vader-5-pro-flasher reset-si-open-loader USB_PORT
 
 ## Ручные команды для разработчиков
 
-`inspect-si-loader`, `probe-si-ram`, `dump-si-open` и `reset-si-open-loader` работают с
-чипом, который уже находится в режиме BR23. Ни одна из них не пишет во флеш-память.
+`inspect-si-loader`, `probe-si-ram`, `dump-si-open`, `dump-si-rom` и
+`reset-si-open-loader` работают с чипом, который уже находится в режиме BR23. Ни одна из
+них не пишет во флеш-память. `dump-si-rom USB_PORT OUTPUT` сохраняет масочное ПЗУ чипа и
+работает только до запуска загрузчика.
 Формат UFW описан в [jl-misctools](https://github.com/kagaimiq/jl-misctools) и
 [заметках о форматах JieLi](https://kagaimiq.github.io/jielie/datafmt/newfw.html).
 

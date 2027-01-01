@@ -23,7 +23,13 @@ func validateCommand(out bool, cdb [16]byte, data []byte, writeEnabled bool) err
 	}
 
 	switch op {
-	case opRAMWrite, opRAMRead:
+	case opRAMRead:
+		if romRead(out, cdb, data) {
+			break
+		}
+
+		fallthrough
+	case opRAMWrite:
 		if out != (op == opRAMWrite) || length != 512 || addr < loaderAddress || uint64(addr)+512 > uint64(loaderAddress)+loaderSize ||
 			addr%512 != 0 || cdb != loaderCDB(op, addr, 512, data) {
 			return errors.New("invalid SI RAM transfer")
@@ -79,7 +85,8 @@ func readRange(ctx context.Context, xfer exchange, addr uint32, size int) ([]byt
 
 // executePlan writes target over the first firmware.SIFlashSize bytes of
 // flash. Every erased sector must read back blank and every programmed page
-// as written. Nothing is retried. original is the flash as read before.
+// as written. A failed step is final; on Windows the transport repeats a
+// single command after a transient error. original is the flash as read before.
 func executePlan(ctx context.Context, xfer exchange, original, target []byte) error {
 	if len(original) != physicalFlashSize || len(target) != firmware.SIFlashSize {
 		return errors.New("invalid SI physical or target image size")

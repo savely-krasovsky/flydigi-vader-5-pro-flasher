@@ -9,8 +9,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
-// ResetLoader restarts the firmware from a running loader. The chip may drop
-// off USB before it answers, which is not a sign of success.
+// ResetLoader restarts the firmware from a running loader.
 func ResetLoader(ctx context.Context, location string) error {
 	release, err := usb.Lock()
 	if err != nil {
@@ -18,7 +17,7 @@ func ResetLoader(ctx context.Context, location string) error {
 	}
 	defer release()
 
-	return resetLoaderLocked(ctx, location)
+	return restartOutcome(resetLoaderLocked(ctx, location))
 }
 
 func resetLoaderLocked(ctx context.Context, location string) error {
@@ -56,13 +55,13 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		fmt.Fprintln(messages, "Asked the SI loader to start the firmware.")
 
 		if err != nil || h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 {
-			return fmt.Errorf(
+			return &restartInterrupted{fmt.Errorf(
 				"the restart request was interrupted: %v, status %d host %d driver %d",
 				err,
 				h.status,
 				h.hostStatus,
 				h.driverStatus,
-			)
+			)}
 		}
 
 		return nil

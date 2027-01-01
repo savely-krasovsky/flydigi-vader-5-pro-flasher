@@ -127,6 +127,18 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 				},
 			},
 			{
+				Name:      "dump-si-rom",
+				Usage:     "developer: save the mask ROM of an SI chip that is in BR23 mode, before a loader is started; no flash access",
+				ArgsUsage: "USB_PORT OUTPUT",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.NArg() != 2 || c.Args().Get(0) == "" || c.Args().Get(1) == "" {
+						return errors.New("dump-si-rom requires the USB port and a new output path")
+					}
+
+					return execute(ctx, options{cmd: "dump-si-rom", path: c.Args().Get(0), output: c.Args().Get(1)})
+				},
+			},
+			{
 				Name:      "verify-si-written",
 				Usage:     "read-only verification of an already running BR23 loader after an interrupted stock SI postflight; no RAM reload, jump, erase/program or reset",
 				ArgsUsage: "USB_PORT TARGET_UFW PRIOR_BACKUP",
@@ -349,6 +361,10 @@ func execute(ctx context.Context, o options) error {
 
 	if o.cmd == "reset-si-open-loader" {
 		return si.ResetLoader(ctx, o.path)
+	}
+
+	if o.cmd == "dump-si-rom" {
+		return si.DumpROM(ctx, o.path, o.output)
 	}
 
 	if o.cmd == "dump-si-open" {

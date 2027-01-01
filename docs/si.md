@@ -117,8 +117,10 @@ file, which is the way back.
 
 ## Manual steps for developers
 
-`inspect-si-loader`, `probe-si-ram`, `dump-si-open` and `reset-si-open-loader` work
-with a chip that is already in BR23 mode. None of them writes to the flash. The UFW
+`inspect-si-loader`, `probe-si-ram`, `dump-si-open`, `dump-si-rom` and
+`reset-si-open-loader` work with a chip that is already in BR23 mode. None of them
+writes to the flash. `dump-si-rom USB_PORT OUTPUT` saves the mask ROM of the chip and
+works only before a loader is started. The UFW
 format is described in
 [jl-misctools](https://github.com/kagaimiq/jl-misctools) and the
 [JieLi format notes](https://kagaimiq.github.io/jielie/datafmt/newfw.html).

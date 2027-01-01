@@ -8,6 +8,7 @@ package si
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"runtime"
@@ -457,6 +458,66 @@ func transientStorageError(err error) bool {
 
 func retryablePrewriteRead(err error) bool { return transientStorageError(err) }
 
+const (
+	transferAttempts = 4
+	transferPause    = 200 * time.Millisecond
+)
+
+// repeatable names the flash commands that may be sent again: a read changes
+// nothing, a sector erased twice is as blank, and a page programmed twice
+// with the same bytes holds those bytes. The write plan reads every erased
+// sector and every programmed page back either way.
+func repeatable(out bool, op uint16) string {
+	switch {
+	case !out && op == opFlashRead:
+		return "read"
+	case !out && op == opErase:
+		return "erase"
+	case out && op == opProgram:
+		return "program"
+	}
+
+	return ""
+}
+
+// repeatTransfer runs one flash command and repeats it after a transient
+// error. Windows fails single transfers to the loader now and then, mostly
+// in the first second after the disk appears, and the loader answers again
+// afterwards. since is the time the device has been open, for the message.
+func repeatTransfer(
+	ctx context.Context,
+	name string,
+	address uint32,
+	since time.Duration,
+	transfer, check func() error,
+) error {
+	for attempt := 1; ; attempt++ {
+		err := transfer()
+		if err == nil || !transientStorageError(err) || attempt == transferAttempts {
+			return err
+		}
+
+		fmt.Fprintf(
+			messages,
+			"SI %s at %#x failed %.1f s after the start (%v). Repeating it.\n",
+			name,
+			address,
+			since.Seconds(),
+			err,
+		)
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(transferPause):
+		}
+
+		if err := check(); err != nil {
+			return err
+		}
+	}
+}
+
 func withDevice(ctx context.Context, location string, action deviceAction) error {
 	release, err := usb.Lock()
 	if err != nil {
@@ -470,6 +531,7 @@ func withDevice(ctx context.Context, location string, action deviceAction) error
 func withDeviceLocked(ctx context.Context, location string, action deviceAction) error {
 	return withDiskLocked(ctx, location, func(h windows.Handle, check func() error) error {
 		enabled := false
+		opened := time.Now()
 		xfer := func(ctx context.Context, out bool, cdb [16]byte, data []byte) error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -483,7 +545,13 @@ func withDeviceLocked(ctx context.Context, location string, action deviceAction)
 				return err
 			}
 
-			if err := diskTransfer(h, out, cdb[:], data, true); err != nil {
+			transfer := func() error { return diskTransfer(h, out, cdb[:], data, true) }
+			if name := repeatable(out, binary.BigEndian.Uint16(cdb[:2])); name != "" {
+				address := binary.BigEndian.Uint32(cdb[2:6])
+				if err := repeatTransfer(ctx, name, address, time.Since(opened), transfer, check); err != nil {
+					return err
+				}
+			} else if err := transfer(); err != nil {
 				return err
 			}
 
@@ -520,7 +588,7 @@ func ResetLoader(ctx context.Context, location string) error {
 	}
 	defer release()
 
-	return resetLoaderLocked(ctx, location)
+	return restartOutcome(resetLoaderLocked(ctx, location))
 }
 
 func resetLoaderLocked(ctx context.Context, location string) error {
@@ -561,6 +629,10 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 
 		fmt.Fprintln(messages, "Asking the SI loader to start the firmware.")
 
-		return diskTransfer(h, false, cdb[:], reply, true)
+		if err := diskTransfer(h, false, cdb[:], reply, true); err != nil {
+			return &restartInterrupted{err}
+		}
+
+		return nil
 	})
 }
