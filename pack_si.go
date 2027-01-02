@@ -21,18 +21,18 @@ func siComponents(path string) (map[string][]byte, error) {
 	return firmware.SIComponents(img)
 }
 
-func packSI(o options) error {
-	files, err := siComponents(o.source)
+func packSI(app, output, template string) error {
+	files, err := siComponents(template)
 	if err != nil {
 		return err
 	}
 
-	img, err := firmware.PackSI(o.path, files)
+	img, err := firmware.PackSI(app, files)
 	if err != nil {
 		return err
 	}
 
-	f, err := os.OpenFile(o.output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

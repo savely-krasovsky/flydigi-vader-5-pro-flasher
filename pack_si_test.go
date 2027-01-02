@@ -13,12 +13,12 @@ import (
 func TestPackSIRejectsInvalidTemplate(t *testing.T) {
 	dir := t.TempDir()
 
-	o := options{cmd: "si pack", source: filepath.Join(dir, "bad.ufw"), path: "app.bin", output: filepath.Join(dir, "out.ufw")}
+	o := struct{ source, path, output string }{filepath.Join(dir, "bad.ufw"), "app.bin", filepath.Join(dir, "out.ufw")}
 	if err := os.WriteFile(o.source, []byte("bad template"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := execute(t.Context(), o); err == nil {
+	if err := packSI(o.path, o.output, o.source); err == nil {
 		t.Fatal("invalid template accepted")
 	}
 
@@ -44,12 +44,12 @@ func checkPackSIFile(t *testing.T, app, template, stock string) {
 		t.Fatal(err)
 	}
 
-	o := options{cmd: "si pack", source: template, path: app, output: filepath.Join(t.TempDir(), "out.ufw")}
-	if err := execute(t.Context(), o); err != nil {
+	o := struct{ source, path, output string }{template, app, filepath.Join(t.TempDir(), "out.ufw")}
+	if err := packSI(o.path, o.output, o.source); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := execute(t.Context(), o); !errors.Is(err, os.ErrExist) {
+	if err := packSI(o.path, o.output, o.source); !errors.Is(err, os.ErrExist) {
 		t.Fatal("expected refusal to overwrite the UFW", err)
 	}
 
@@ -71,8 +71,8 @@ func TestPackSIRefusesACustomApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	o := options{cmd: "si pack", source: stock, path: app, output: filepath.Join(dir, "out.ufw")}
-	if err := execute(t.Context(), o); err == nil {
+	o := struct{ source, path, output string }{stock, app, filepath.Join(dir, "out.ufw")}
+	if err := packSI(o.path, o.output, o.source); err == nil {
 		t.Fatal("an application that is not a factory one was packed")
 	}
 }

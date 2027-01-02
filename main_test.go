@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"slices"
 	"testing"
@@ -9,19 +10,64 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-func parse(t *testing.T, args ...string) ([]options, error) {
+// recorder notes what the command line asked for instead of doing it.
+type recorder struct{ calls [][]string }
+
+func (r *recorder) note(args ...any) error {
+	call := make([]string, len(args))
+	for i, a := range args {
+		call[i] = fmt.Sprint(a)
+	}
+
+	r.calls = append(r.calls, call)
+
+	return nil
+}
+
+func (r *recorder) Inspect(context.Context) error { return r.note("inspect") }
+
+func (r *recorder) Verify(_ context.Context, want firmware.Target, image string) error {
+	return r.note("verify", want, image)
+}
+
+func (r *recorder) Flash(_ context.Context, want firmware.Target, image string, dryRun bool, backup string) error {
+	return r.note("flash", want, image, dryRun, backup)
+}
+
+func (r *recorder) Backup(_ context.Context, chip firmware.Target, file string) error {
+	return r.note("backup", chip, file)
+}
+
+func (r *recorder) MainDump(_ context.Context, file string, start, size uint32) error {
+	return r.note("main dump", file, start, size)
+}
+
+func (r *recorder) SIRestart(context.Context) error    { return r.note("si restart") }
+func (r *recorder) SILoaderInfo(context.Context) error { return r.note("si loader-info") }
+func (r *recorder) SIProbeRAM(context.Context) error   { return r.note("si probe-ram") }
+
+func (r *recorder) SIDumpROM(_ context.Context, file string) error {
+	return r.note("si dump-rom", file)
+}
+
+func (r *recorder) SIVerifyWritten(_ context.Context, image, backup string) error {
+	return r.note("si verify-written", image, backup)
+}
+
+func (r *recorder) SIPack(_ context.Context, app, output, template string) error {
+	return r.note("si pack", app, output, template)
+}
+
+func parse(t *testing.T, args ...string) ([][]string, error) {
 	t.Helper()
 
-	var plans []options
+	var r recorder
 
-	c := newCommand(func(_ context.Context, o options) error {
-		plans = append(plans, o)
-		return nil
-	})
+	c := newCommand(&r)
 	c.Writer, c.ErrWriter = io.Discard, io.Discard
 	err := c.Run(t.Context(), append([]string{"flydigi-vader-5-pro-flasher"}, args...))
 
-	return plans, err
+	return r.calls, err
 }
 
 func TestCommandLine(t *testing.T) {
@@ -57,38 +103,38 @@ func TestCommandLine(t *testing.T) {
 
 	for _, tc := range []struct {
 		args []string
-		want options
+		want []string
 	}{
-		{[]string{"inspect"}, options{cmd: "inspect"}},
-		{[]string{"verify", "a.bin"}, options{cmd: "verify", path: "a.bin"}},
-		{[]string{"verify", "dongle", "a.bin"}, options{cmd: "verify", target: firmware.Dongle, path: "a.bin"}},
-		{[]string{"verify", "main", "a.bin"}, options{cmd: "verify", target: firmware.Main, path: "a.bin"}},
-		{[]string{"verify", "si", "a.ufw"}, options{cmd: "verify", target: firmware.SI, path: "a.ufw"}},
-		{[]string{"flash", "a.bin"}, options{cmd: "flash", path: "a.bin"}},
-		{[]string{"flash", "--dry-run", "a.bin"}, options{cmd: "flash", path: "a.bin", dry: true}},
-		{[]string{"flash", "main", "a.bin"}, options{cmd: "flash", target: firmware.Main, path: "a.bin"}},
-		{[]string{"flash", "rf", "a.bin"}, options{cmd: "flash", target: firmware.RF, path: "a.bin"}},
-		{[]string{"flash", "--dry-run", "dongle", "a.bin"}, options{cmd: "flash", target: firmware.Dongle, path: "a.bin", dry: true}},
-		{[]string{"flash", "si", "si.bin"}, options{cmd: "flash", target: firmware.SI, path: "si.bin"}},
-		{[]string{"flash", "si", "a.ufw", "--dry-run"}, options{cmd: "flash", target: firmware.SI, path: "a.ufw", dry: true}},
-		{[]string{"flash", "--backup", "dump.bin", "si", "new.ufw"}, options{cmd: "flash", target: firmware.SI, path: "new.ufw", output: "dump.bin"}},
-		{[]string{"flash", "--backup", "dump.bin", "si.bin"}, options{cmd: "flash", path: "si.bin", output: "dump.bin"}},
-		{[]string{"backup", "si"}, options{cmd: "backup", target: firmware.SI}},
-		{[]string{"backup", "si", "dump.bin"}, options{cmd: "backup", target: firmware.SI, output: "dump.bin"}},
-		{[]string{"si", "restart"}, options{cmd: "si restart"}},
-		{[]string{"si", "loader-info"}, options{cmd: "si loader-info"}},
-		{[]string{"si", "probe-ram"}, options{cmd: "si probe-ram"}},
-		{[]string{"si", "dump-rom", "rom.bin"}, options{cmd: "si dump-rom", output: "rom.bin"}},
-		{[]string{"si", "verify-written", "new.ufw", "before.bin"}, options{cmd: "si verify-written", path: "new.ufw", source: "before.bin"}},
-		{[]string{"si", "pack", "app.bin", "out.ufw"}, options{cmd: "si pack", path: "app.bin", output: "out.ufw"}},
-		{[]string{"si", "pack", "--template", "stock.ufw", "app.bin", "out.ufw"}, options{cmd: "si pack", path: "app.bin", output: "out.ufw", source: "stock.ufw"}},
-		{[]string{"backup", "main"}, options{cmd: "backup", target: firmware.Main}},
-		{[]string{"backup", "main", "boot.bin"}, options{cmd: "backup", target: firmware.Main, output: "boot.bin"}},
-		{[]string{"main", "dump", "--start", "0x080e0000", "--size", "131072", "env.bin"}, options{cmd: "main dump", output: "env.bin", start: 0x080e0000, size: 0x20000}},
+		{[]string{"inspect"}, []string{"inspect"}},
+		{[]string{"verify", "a.bin"}, []string{"verify", "", "a.bin"}},
+		{[]string{"verify", "dongle", "a.bin"}, []string{"verify", "dongle", "a.bin"}},
+		{[]string{"verify", "main", "a.bin"}, []string{"verify", "main", "a.bin"}},
+		{[]string{"verify", "si", "a.ufw"}, []string{"verify", "si", "a.ufw"}},
+		{[]string{"flash", "a.bin"}, []string{"flash", "", "a.bin", "false", ""}},
+		{[]string{"flash", "--dry-run", "a.bin"}, []string{"flash", "", "a.bin", "true", ""}},
+		{[]string{"flash", "main", "a.bin"}, []string{"flash", "main", "a.bin", "false", ""}},
+		{[]string{"flash", "rf", "a.bin"}, []string{"flash", "rf", "a.bin", "false", ""}},
+		{[]string{"flash", "--dry-run", "dongle", "a.bin"}, []string{"flash", "dongle", "a.bin", "true", ""}},
+		{[]string{"flash", "si", "si.bin"}, []string{"flash", "si", "si.bin", "false", ""}},
+		{[]string{"flash", "si", "a.ufw", "--dry-run"}, []string{"flash", "si", "a.ufw", "true", ""}},
+		{[]string{"flash", "--backup", "dump.bin", "si", "new.ufw"}, []string{"flash", "si", "new.ufw", "false", "dump.bin"}},
+		{[]string{"flash", "--backup", "dump.bin", "si.bin"}, []string{"flash", "", "si.bin", "false", "dump.bin"}},
+		{[]string{"backup", "si"}, []string{"backup", "si", ""}},
+		{[]string{"backup", "si", "dump.bin"}, []string{"backup", "si", "dump.bin"}},
+		{[]string{"si", "restart"}, []string{"si restart"}},
+		{[]string{"si", "loader-info"}, []string{"si loader-info"}},
+		{[]string{"si", "probe-ram"}, []string{"si probe-ram"}},
+		{[]string{"si", "dump-rom", "rom.bin"}, []string{"si dump-rom", "rom.bin"}},
+		{[]string{"si", "verify-written", "new.ufw", "before.bin"}, []string{"si verify-written", "new.ufw", "before.bin"}},
+		{[]string{"si", "pack", "app.bin", "out.ufw"}, []string{"si pack", "app.bin", "out.ufw", ""}},
+		{[]string{"si", "pack", "--template", "stock.ufw", "app.bin", "out.ufw"}, []string{"si pack", "app.bin", "out.ufw", "stock.ufw"}},
+		{[]string{"backup", "main"}, []string{"backup", "main", ""}},
+		{[]string{"backup", "main", "boot.bin"}, []string{"backup", "main", "boot.bin"}},
+		{[]string{"main", "dump", "--start", "0x080e0000", "--size", "131072", "env.bin"}, []string{"main dump", "env.bin", "135135232", "131072"}},
 		// A trailing flag must never turn a dry run into a write.
-		{[]string{"flash", "rf", "a.bin", "--dry-run"}, options{cmd: "flash", target: firmware.RF, path: "a.bin", dry: true}},
+		{[]string{"flash", "rf", "a.bin", "--dry-run"}, []string{"flash", "rf", "a.bin", "true", ""}},
 	} {
-		if plans, err := parse(t, tc.args...); err != nil || !slices.Equal(plans, []options{tc.want}) {
+		if plans, err := parse(t, tc.args...); err != nil || len(plans) != 1 || !slices.Equal(plans[0], tc.want) {
 			t.Errorf("%q: %+v, %v", tc.args, plans, err)
 		}
 	}
