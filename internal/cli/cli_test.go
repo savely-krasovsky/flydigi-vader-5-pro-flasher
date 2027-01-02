@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -63,7 +63,7 @@ func parse(t *testing.T, args ...string) ([][]string, error) {
 
 	var r recorder
 
-	c := newCommand(&r)
+	c := newCommand(&r, "test")
 	c.Writer, c.ErrWriter = io.Discard, io.Discard
 	err := c.Run(t.Context(), append([]string{"flydigi-vader-5-pro-flasher"}, args...))
 

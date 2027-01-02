@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"errors"
@@ -8,9 +8,11 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
-func siComponents(path string) (map[string][]byte, error) {
+// siComponents takes the vendor parts of an SI image from the template, or
+// the built-in ones without a template.
+func siComponents(path string, builtIn func() (map[string][]byte, error)) (map[string][]byte, error) {
 	if path == "" {
-		return embeddedSIComponents()
+		return builtIn()
 	}
 
 	img, err := firmware.Read(path)
@@ -21,8 +23,8 @@ func siComponents(path string) (map[string][]byte, error) {
 	return firmware.SIComponents(img)
 }
 
-func packSI(app, output, template string) error {
-	files, err := siComponents(template)
+func packSI(app, output, template string, builtIn func() (map[string][]byte, error)) error {
+	files, err := siComponents(template, builtIn)
 	if err != nil {
 		return err
 	}

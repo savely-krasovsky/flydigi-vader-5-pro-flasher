@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ func TestPackSIRejectsInvalidTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := packSI(o.path, o.output, o.source); err == nil {
+	if err := packSI(o.path, o.output, o.source, nil); err == nil {
 		t.Fatal("invalid template accepted")
 	}
 
@@ -45,11 +45,11 @@ func checkPackSIFile(t *testing.T, app, template, stock string) {
 	}
 
 	o := struct{ source, path, output string }{template, app, filepath.Join(t.TempDir(), "out.ufw")}
-	if err := packSI(o.path, o.output, o.source); err != nil {
+	if err := packSI(o.path, o.output, o.source, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := packSI(o.path, o.output, o.source); !errors.Is(err, os.ErrExist) {
+	if err := packSI(o.path, o.output, o.source, nil); !errors.Is(err, os.ErrExist) {
 		t.Fatal("expected refusal to overwrite the UFW", err)
 	}
 
@@ -72,7 +72,7 @@ func TestPackSIRefusesACustomApplication(t *testing.T) {
 	}
 
 	o := struct{ source, path, output string }{stock, app, filepath.Join(dir, "out.ufw")}
-	if err := packSI(o.path, o.output, o.source); err == nil {
+	if err := packSI(o.path, o.output, o.source, nil); err == nil {
 		t.Fatal("an application that is not a factory one was packed")
 	}
 }

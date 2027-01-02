@@ -1,7 +1,8 @@
-package main
+package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,10 +14,9 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
-// interrupted is closed when the user stops the program.
-var interrupted <-chan struct{}
-
-func confirm(img *firmware.Image) error {
+// confirm asks the user to type a phrase that names the image. An interrupt
+// of ctx ends the wait.
+func confirm(ctx context.Context, img *firmware.Image) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("flash asks for a confirmation and needs a console to type it in")
 	}
@@ -32,7 +32,7 @@ func confirm(img *firmware.Image) error {
 	}()
 
 	select {
-	case <-interrupted:
+	case <-ctx.Done():
 		return errors.New("cancelled; nothing was written")
 	case line := <-answer:
 		if line == challenge {

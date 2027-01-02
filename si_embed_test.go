@@ -10,7 +10,7 @@ import (
 )
 
 func TestEmbeddedSIComponents(t *testing.T) {
-	files, err := siComponents("")
+	files, err := embeddedSIComponents()
 	if err != nil {
 		t.Fatal(err)
 	}
