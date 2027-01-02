@@ -254,13 +254,7 @@ func waitController(ctx context.Context, c *chip, si uint16) error {
 		}
 
 		if err == nil {
-			out.Done(
-				messages,
-				"the controller is back with Main %s, SI %s, RF %s.",
-				firmware.FormatVersion(id.Main),
-				firmware.FormatVersion(id.SI),
-				firmware.FormatVersion(id.Version),
-			)
+			out.Done(messages, "the controller is back with %s.", device.Versions(device.Attachment{Kind: firmware.RF}, id))
 
 			return nil
 		}

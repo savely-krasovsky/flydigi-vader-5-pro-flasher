@@ -59,13 +59,13 @@ func TestUpdate(t *testing.T) {
 		{"same CRC", firmware.Dongle, "", 0, 1, false},
 		{"app running", firmware.Dongle, "busy", 0, 1, false},
 		{"cancel", firmware.RF, "cancelled", 1, 1, false},
-		{"unplugged", firmware.RF, "USB attachment changed", 1, 1, false},
-		{"swapped board", firmware.Dongle, "before update", 1, 2, false},
+		{"unplugged", firmware.RF, "reconnected during", 1, 1, false},
+		{"swapped board", firmware.Dongle, "after the confirmation", 1, 2, false},
 		{"wired", firmware.RF, "", 1, 2, true},
 		{"receiver", firmware.Dongle, "", 1, 2, true},
-		{"wrong port", firmware.RF, "different USB port", 1, 2, true},
-		{"wrong board", firmware.Dongle, "board identity", 1, 2, true},
-		{"old image", firmware.RF, "could not verify", 1, 2, true},
+		{"wrong port", firmware.RF, "another device came back", 1, 2, true},
+		{"wrong board", firmware.Dongle, "another board", 1, 2, true},
+		{"old image", firmware.RF, "did not come back", 1, 2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

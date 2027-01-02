@@ -40,7 +40,7 @@ func (w *fakeWaiter) Close() error {
 }
 
 func TestUpdateMain(t *testing.T) {
-	const retry = "restart by itself"
+	const retry = "restarts by itself within two minutes"
 
 	for _, tc := range []struct {
 		name, failure string
@@ -48,19 +48,19 @@ func TestUpdateMain(t *testing.T) {
 		activated     bool
 	}{
 		{"dry run", "", false, false},
-		{"no access", "prepare Main update", false, false},
-		{"receiver", "connected dongle", false, false},
+		{"no access", "cannot be reached", false, false},
+		{"receiver", "the USB receiver is connected", false, false},
 		{"cancel", "cancelled", false, false},
 		{"rejected", retry, true, false},
 		{"no loader", retry, true, false},
 		{"unplugged", retry, true, false},
 		{"bad flash", retry, true, false},
-		{"bad flag", "uncertain", true, true},
+		{"bad flag", "state of the device is unknown", true, true},
 		{"success", "", true, true},
 		{"same version", "", true, true},
 		{"reset error", "", true, true},
-		{"wrong board", "board identity", true, true},
-		{"radio changed", "could not verify", true, true},
+		{"wrong board", "another board", true, true},
+		{"radio changed", "did not come back", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -236,7 +236,7 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 			t.Fatal("legacy no-ACK update did not complete through the loader")
 		}
 
-		if !strings.Contains(log.String(), "did not acknowledge") {
+		if !strings.Contains(log.String(), "did not confirm") {
 			t.Fatalf("missing no-ACK note in log: %s", &log)
 		}
 	})
@@ -259,7 +259,7 @@ func TestLegacyMainModeSwitchWithoutAck(t *testing.T) {
 		opened  bool
 		mention string
 	}{
-		{"legacy no ack", true, nil, true, true, "did not acknowledge"},
+		{"legacy no ack", true, nil, true, true, "did not confirm"},
 		{"legacy rejected", true, [][]byte{testkit.Reply(0x1f, 1)}, false, false, "rejected"},
 		{"legacy bad response", true, [][]byte{{0x5a, 0xa5, 0x1f, 1, 0}}, false, false, "invalid response"},
 		{"modern no ack", false, nil, false, false, "context deadline exceeded"},

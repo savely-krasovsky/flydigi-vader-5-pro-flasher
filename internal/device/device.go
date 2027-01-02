@@ -30,9 +30,13 @@ type Identity struct {
 
 // Describe names a device and what it runs, as every command shows it.
 func Describe(a Attachment, id Identity) string {
+	return fmt.Sprintf("Vader 5 Pro F5 at %s\n%s", a.Location, Versions(a, id))
+}
+
+// Versions lists what the chips of a device report.
+func Versions(a Attachment, id Identity) string {
 	return fmt.Sprintf(
-		"Vader 5 Pro F5 at %s\nMain %s, SI %s, %s %s, active CRC %08x",
-		a.Location,
+		"Main %s, SI %s, %s %s, active CRC %08x",
 		firmware.FormatVersion(id.Main),
 		firmware.FormatVersion(id.SI),
 		a.Kind,

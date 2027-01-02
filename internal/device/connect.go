@@ -39,7 +39,7 @@ func enumerate() ([]hid.DeviceInfo, error) {
 }
 
 // ErrNotFound is returned when no controller or receiver is connected.
-var ErrNotFound = errors.New("no F5 (37D7:2401) HID device found")
+var ErrNotFound = errors.New("no Vader 5 Pro found (USB 37D7:2401); connect the controller with a data cable, or the receiver alone")
 
 // singleDevice requires all interfaces to belong to one USB device and returns
 // its location, which names the port and stays the same after a restart.

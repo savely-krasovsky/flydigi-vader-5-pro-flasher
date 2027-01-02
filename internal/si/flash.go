@@ -177,8 +177,8 @@ func (j *flashJob) run(ctx context.Context, location string, access deviceAccess
 
 // FlashOptions are the inputs of Flash.
 type FlashOptions struct {
-	Image  string // factory UFW or custom application
-	Backup string // new file for the full flash
+	Image  *firmware.Image // factory UFW or custom application
+	Backup string          // new file for the full flash; empty picks a name
 	// Confirm is asked before the chip leaves its normal mode.
 	Confirm func(*firmware.Image) error
 }
@@ -200,12 +200,12 @@ func Flash(ctx context.Context, opts FlashOptions) error {
 		return err
 	}
 
-	t, err := readTarget(opts.Image)
+	t, err := newTarget(opts.Image)
 	if err != nil {
 		return err
 	}
 
-	dest, err := prepareBackupDestination(opts.Backup)
+	dest, err := prepareBackupDestination(backupName(opts.Backup))
 	if err != nil {
 		return err
 	}

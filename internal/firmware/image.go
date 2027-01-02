@@ -43,6 +43,25 @@ type Image struct {
 	CRC    uint32
 	Digest [32]byte
 	Legacy bool
+	// Custom marks an SI application that replaces the one of the factory
+	// image. Only its size and its first instructions are checked.
+	Custom bool
+}
+
+// Describe names the chip, the size and the kind of the image.
+func (img *Image) Describe() string {
+	s := fmt.Sprintf("%s, %d bytes", img.Target, len(img.Data))
+
+	switch {
+	case img.Custom:
+		return s + ", custom application; only its size and first instructions were checked, not whether it starts"
+	case img.Target == SI:
+		return s + ", factory " + FormatVersion(SIVersion(img))
+	case img.Legacy:
+		return s + fmt.Sprintf(", factory 7.1.5.4, CRC %08x", img.CRC)
+	}
+
+	return s + fmt.Sprintf(", CRC %08x", img.CRC)
 }
 
 // Read reads and checks an image file.
@@ -105,6 +124,24 @@ var legacyMainDigests = map[string]string{
 
 // Parse detects the target of an image and checks it.
 func Parse(b []byte) (*Image, error) {
+	img, err := parseFactoryFormat(b)
+	if err == nil {
+		return img, nil
+	}
+
+	// What is no image of another chip may be an SI application.
+	switch appErr := CheckSIApplication(b); {
+	case appErr == nil:
+		return &Image{Target: SI, Data: b, Digest: sha256.Sum256(b), Custom: true}, nil
+	case hasSIStartup(b):
+		return nil, appErr
+	}
+
+	return nil, err
+}
+
+// parseFactoryFormat checks an image in one of the formats Flydigi ships.
+func parseFactoryFormat(b []byte) (*Image, error) {
 	if validUFWHeader(b) {
 		return parseSI(b)
 	}
@@ -146,12 +183,12 @@ func parseMain(b []byte) (*Image, error) {
 		}
 	}
 
-	return &Image{Main, b, crcMPEG2(b), digest, legacy}, nil
+	return &Image{Target: Main, Data: b, CRC: crcMPEG2(b), Digest: digest, Legacy: legacy}, nil
 }
 
 func parseTelink(b []byte) (*Image, error) {
 	if len(b) < 36 || len(b) > slotSize || len(b)%16 != 4 {
-		return nil, fmt.Errorf("invalid F5 image size %d (maximum %d bytes)", len(b), slotSize)
+		return nil, errors.New("the file is not a Main, radio, receiver or SI image of the Vader 5 Pro")
 	}
 
 	if string(b[6:12]) != "\x5d\x02KNLT" || le.Uint32(b[24:]) != uint32(len(b)) {
@@ -195,7 +232,7 @@ func parseTelink(b []byte) (*Image, error) {
 		return nil, fmt.Errorf("%s image overlaps persistent data (limit %d bytes)", kind, limit)
 	}
 
-	return &Image{kind, b, crc, sha256.Sum256(b), false}, nil
+	return &Image{Target: kind, Data: b, CRC: crc, Digest: sha256.Sum256(b)}, nil
 }
 
 // crcMPEG2 is the CRC that the boot code expects: not reflected, no final XOR.

@@ -114,6 +114,15 @@ func (d *backupDestination) save(data []byte) error {
 	return nil
 }
 
+// backupName is the file a backup goes to: path, or a name with the time.
+func backupName(path string) string {
+	if path == "" {
+		return DefaultBackupName(time.Now())
+	}
+
+	return path
+}
+
 // Backup saves the full flash of the SI chip and starts its firmware again.
 // It writes nothing to the flash.
 func Backup(ctx context.Context, output string) error {
@@ -121,7 +130,7 @@ func Backup(ctx context.Context, output string) error {
 		return err
 	}
 
-	dest, err := prepareBackupDestination(output)
+	dest, err := prepareBackupDestination(backupName(output))
 	if err != nil {
 		return err
 	}

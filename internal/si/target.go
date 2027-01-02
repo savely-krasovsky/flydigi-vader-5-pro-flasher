@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
@@ -24,34 +23,39 @@ type target struct {
 
 // readTarget reads a factory UFW or a custom SI application.
 func readTarget(path string) (*target, error) {
-	if img, err := firmware.Read(path); err == nil {
-		if img.Target != firmware.SI {
-			return nil, fmt.Errorf("image is for %s, requested si", img.Target)
-		}
-
-		version := firmware.SIVersion(img)
-		if len(stockSources(version)) == 0 {
-			return nil, errors.New("the factory SI image must be 3.5.1.8 or 3.6.0.5")
-		}
-
-		payload, err := firmware.SIPayload(img)
-		if err != nil {
-			return nil, err
-		}
-
-		return &target{image: img, version: version, payload: payload}, nil
-	}
-
-	app, err := os.ReadFile(path)
+	img, err := firmware.Read(path)
 	if err != nil {
 		return nil, err
 	}
 
-	if err = firmware.CheckSIApplication(app); err != nil {
-		return nil, fmt.Errorf("%s is neither a factory SI image nor a custom SI application: %w", path, err)
+	return newTarget(img)
+}
+
+// newTarget takes a checked image and tells what writing it means.
+func newTarget(img *firmware.Image) (*target, error) {
+	if img.Target != firmware.SI {
+		return nil, fmt.Errorf("the image is for %s, not for the SI chip", img.Target)
 	}
 
-	return &target{image: &firmware.Image{Target: firmware.SI, Data: app, Digest: sha256.Sum256(app)}, app: app}, nil
+	if img.Custom {
+		return &target{image: img, app: img.Data}, nil
+	}
+
+	version := firmware.SIVersion(img)
+	if len(stockSources(version)) == 0 {
+		return nil, errors.New("the factory SI image must be 3.5.1.8 or 3.6.0.5")
+	}
+
+	payload, err := firmware.SIPayload(img)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err = buildPlanBytes(payload); err != nil {
+		return nil, err
+	}
+
+	return &target{image: img, version: version, payload: payload}, nil
 }
 
 // name is what the messages call the target.
@@ -130,21 +134,9 @@ func (t *target) payloadFor(before []byte) ([]byte, error) {
 	return payload, nil
 }
 
-// CheckImage reads the file a flash command would write and describes it.
-func CheckImage(path string) (*firmware.Image, string, error) {
-	t, err := readTarget(path)
-	if err != nil {
-		return nil, "", err
-	}
+// CheckImage tells whether a checked image can be written to the SI chip.
+func CheckImage(img *firmware.Image) error {
+	_, err := newTarget(img)
 
-	if t.app != nil {
-		return t.image, "custom SI application; only its size and first instructions were checked, not whether it starts", nil
-	}
-
-	plan, err := buildPlanBytes(t.payload)
-	if err != nil {
-		return nil, "", err
-	}
-
-	return t.image, fmt.Sprintf("%s, verified, %d planned operations", t.name(), len(plan)), nil
+	return err
 }

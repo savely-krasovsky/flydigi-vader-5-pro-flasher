@@ -27,7 +27,7 @@ func (u *updater) dump(ctx context.Context, o DumpOptions) error {
 	}
 
 	if a.Kind != firmware.Main.Connection() {
-		return fmt.Errorf("connected %s, a dump needs the controller on a cable", a.Kind)
+		return fmt.Errorf("a dump needs %s, and %s is connected", attachment(firmware.RF), attachment(a.Kind))
 	}
 
 	s, err := u.open(a)
@@ -41,11 +41,11 @@ func (u *updater) dump(ctx context.Context, o DumpOptions) error {
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s\n", a.Location, firmware.FormatVersion(id.Main))
+	fmt.Fprintln(u.out, device.Describe(a, id))
 
 	w, err := u.prepareLoader(a)
 	if err != nil {
-		return fmt.Errorf("prepare Main loader: %w", err)
+		return fmt.Errorf("the Main loader cannot be reached on this system: %w", err)
 	}
 	defer w.Close()
 
@@ -68,14 +68,12 @@ func (u *updater) dump(ctx context.Context, o DumpOptions) error {
 		err = cerr
 	}
 
-	fmt.Fprintln(u.out, "Nothing was written to the controller.")
-
 	if err != nil {
 		os.Remove(o.Path)
 		return err
 	}
 
-	out.Done(u.out, "saved %08x-%08x to %s, %d bytes, SHA-256 %x.", o.Start, o.Start+o.Size-1, o.Path, len(data), sha256.Sum256(data))
+	out.Done(u.out, "nothing was written to the controller. Saved %08x-%08x to %s, %d bytes, SHA-256 %x.", o.Start, o.Start+o.Size-1, o.Path, len(data), sha256.Sum256(data))
 
 	return nil
 }
@@ -84,13 +82,15 @@ func (u *updater) readMain(ctx context.Context, s *device.Session, w mainloader.
 	ctx, cancel := context.WithTimeout(ctx, mainloader.Timeout)
 	defer cancel()
 
+	fmt.Fprintln(u.out, "Switching Main to loader mode. Nothing is written.")
+
 	acked, err := device.RequestMode(ctx, s.Config, 0, legacy, legacy)
 	if err != nil {
 		return nil, fmt.Errorf("switch to Main mode: %w", err)
 	}
 
 	if !acked {
-		fmt.Fprintln(u.out, "Main did not acknowledge the mode switch; waiting for the loader on the same USB port.")
+		fmt.Fprintln(u.out, "Main did not confirm the switch. Waiting for its loader on the same USB port.")
 	}
 
 	// The normal USB device is about to disappear.
@@ -102,13 +102,13 @@ func (u *updater) readMain(ctx context.Context, s *device.Session, w mainloader.
 	}
 	defer l.Close()
 
-	fmt.Fprintln(u.out, "Main loader found.")
+	fmt.Fprintln(u.out, "Main is in loader mode. It is only read.")
 
 	data, err := mainloader.ReadFlash(ctx, l, o.Start, o.Size, u.out)
 
 	// Without a reset the controller stays in update mode for two minutes.
 	if rerr := mainloader.Restart(l); rerr != nil {
-		fmt.Fprintf(u.out, "The controller did not take the reset (%v). It restarts by itself within two minutes.\n", rerr)
+		fmt.Fprintf(u.out, "Restart request: %v. The controller restarts by itself within two minutes.\n", rerr)
 	}
 
 	return data, err

@@ -10,11 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"syscall"
-	"time"
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
@@ -259,40 +257,27 @@ func (o *options) setImage(args []string) error {
 	return nil
 }
 
-// inspect shows the connected device. Without one it looks for an SI chip
-// that an interrupted command left in loader mode.
-func inspect(ctx context.Context) error {
-	err := update.Run(ctx, nil, update.Options{})
-	if !errors.Is(err, device.ErrNotFound) {
-		return err
-	}
-
-	if port, portErr := si.LoaderPort(); portErr == nil {
-		return fmt.Errorf(
-			"no controller answers, but its SI chip is in loader mode at %s; run `si restart` to start its firmware, or `flash IMAGE` to write it",
-			port,
-		)
-	}
-
-	return err
-}
-
-// backupPath is the file an SI backup goes to.
-func backupPath(path string) string {
-	if path == "" {
-		return si.DefaultBackupName(time.Now())
-	}
-
-	return path
-}
-
-func executeSI(ctx context.Context, o options) error {
-	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-
+func execute(ctx context.Context, o options) error {
 	switch o.cmd {
+	case "inspect":
+		return update.Inspect(ctx)
+	case "verify", "flash":
+		img, err := update.ReadImage(o.path, o.target)
+		if err != nil {
+			return err
+		}
+
+		if o.cmd == "flash" {
+			return update.Flash(ctx, img, update.Options{DryRun: o.dry, Backup: o.output, Confirm: confirm})
+		}
+
+		out.Done(out.Stdout, "the %s image passed the offline checks.", img.Target)
+
+		return nil
 	case "backup":
-		return si.Backup(ctx, backupPath(o.output))
+		return si.Backup(ctx, o.output)
+	case "dump":
+		return update.Dump(ctx, update.DumpOptions{Path: o.path, Start: o.start, Size: o.size})
 	case "si restart":
 		return si.Restart(ctx)
 	case "si loader-info":
@@ -310,85 +295,18 @@ func executeSI(ctx context.Context, o options) error {
 	return fmt.Errorf("unknown command %q", o.cmd)
 }
 
-// readImage reads the image of a command and prints what it is. The image
-// tells which chip it is for; a target, if one was given, has to agree.
-func readImage(o options) (*firmware.Image, error) {
-	img, err := firmware.Read(o.path)
-
-	note := ""
-
-	if err != nil || img.Target == firmware.SI {
-		// What is no image of another chip may be an SI application.
-		siImg, siNote, siErr := si.CheckImage(o.path)
-		if siErr == nil {
-			img, note, err = siImg, siNote, nil
-		} else if err == nil || o.target == firmware.SI {
-			err = siErr
-		}
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	if o.target != "" && img.Target != o.target {
-		return nil, fmt.Errorf("image is for %s, requested %s", img.Target, o.target)
-	}
-
-	fmt.Fprintf(out.Stdout, "Image: %s, %d bytes", img.Target, len(img.Data))
-
-	switch img.Target {
-	case firmware.SI:
-		fmt.Fprintf(out.Stdout, ", %s", note)
-	case firmware.Main:
-		fmt.Fprintf(out.Stdout, ", CRC %08x", img.CRC)
-	default:
-		fmt.Fprintf(out.Stdout, ", CRC %08x, %d HID reports", img.CRC, len(device.Reports(img.Data)))
-	}
-
-	fmt.Fprintf(out.Stdout, "\nSHA-256: %x\n", img.Digest)
-
-	return img, nil
-}
-
-func execute(ctx context.Context, o options) error {
-	switch o.cmd {
-	case "inspect":
-		return inspect(ctx)
-	case "dump":
-		return update.Dump(ctx, update.DumpOptions{Path: o.path, Start: o.start, Size: o.size})
-	case "verify", "flash":
-	default:
-		return executeSI(ctx, o)
-	}
-
-	img, err := readImage(o)
-	if err != nil {
-		return err
-	}
-
-	if o.cmd == "verify" {
-		out.Done(out.Stdout, "the %s image passed the offline checks. They cannot tell whether it starts.", img.Target)
-
-		return nil
-	}
-
-	if o.output != "" && img.Target != firmware.SI {
-		return errors.New("--backup is for an SI image")
-	}
-
-	if img.Target == firmware.SI && !o.dry {
-		ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-		defer cancel()
-
-		return si.Flash(ctx, si.FlashOptions{Image: o.path, Backup: backupPath(o.output), Confirm: confirm})
-	}
-
-	return update.Run(ctx, img, update.Options{Write: !o.dry, Confirm: confirm})
-}
-
 func main() {
-	if err := newCommand(execute).Run(context.Background(), os.Args); err != nil {
+	// An interrupted command gets the chance to leave the device in a state
+	// it can name.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	interrupted = ctx.Done()
+
+	err := newCommand(execute).Run(ctx, os.Args)
+
+	stop()
+
+	if err != nil {
 		out.Fail(err)
 		os.Exit(1)
 	}

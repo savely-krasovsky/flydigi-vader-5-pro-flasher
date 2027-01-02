@@ -79,13 +79,13 @@
 | Сообщение | Что делать |
 | --- | --- |
 | Система Windows защитила ваш компьютер | Программа не подписана. Нажмите «Подробнее», затем «Выполнить в любом случае» |
-| `no F5 (37D7:2401) HID device found` | Устройство не найдено. Попробуйте другой кабель и другой USB-порт |
+| `no Vader 5 Pro found` | Устройство не найдено. Попробуйте другой кабель и другой USB-порт |
 | `multiple F5 USB devices` | Оставьте подключённым что-то одно: кабель или приёмник |
 | `close ... before flashing` | Закройте указанную программу, в том числе в трее |
-| `cancelled before update mode` | Фраза не совпала. Ничего не записано, попробуйте ещё раз |
+| `the phrase did not match` | Фраза не совпала. Ничего не записано, попробуйте ещё раз |
 | `expected wired F5 mode 0, got mode 1` | Передвиньте переключатель режима на задней стороне в другое положение и обратно, затем попробуйте ещё раз |
-| `the new Main image was not activated` | Старая прошивка на месте. Не отключайте кабель, подождите две минуты и выполните `inspect` |
-| `Device state is uncertain` | Состояние устройства неизвестно. Не отключайте кабель и не повторяйте прошивку. Сохраните сообщение и [создайте issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
+| `the controller keeps its old Main image` | Старая прошивка на месте. Не отключайте кабель, подождите две минуты и выполните `inspect` |
+| `the state of the device is unknown` | Не отключайте кабель и выполните `inspect`. Если устройство не показывается, сохраните сообщение и [создайте issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
 
 ## Linux и macOS
 

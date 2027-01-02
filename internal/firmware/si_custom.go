@@ -77,7 +77,7 @@ func CheckSIApplication(app []byte) error {
 
 	// Every application built with the BR23 SDK starts with the same code,
 	// which sets up the stack before anything else.
-	if len(app) < 40 || !bytes.Equal(app[16:22], siStartup[:6]) || !bytes.Equal(app[24:40], siStartup[6:]) {
+	if !hasSIStartup(app) {
 		return errors.New("the file does not start like a BR23 application")
 	}
 
@@ -85,11 +85,15 @@ func CheckSIApplication(app []byte) error {
 		return errors.New("this is the application of a factory SI image; write the factory .ufw instead")
 	}
 
-	if img, err := Parse(app); err == nil {
+	if img, err := parseFactoryFormat(app); err == nil {
 		return fmt.Errorf("this is an image for %s, not an SI application", img.Target)
 	}
 
 	return nil
+}
+
+func hasSIStartup(app []byte) bool {
+	return len(app) >= 40 && bytes.Equal(app[16:22], siStartup[:6]) && bytes.Equal(app[24:40], siStartup[6:])
 }
 
 // SICustomFlash returns flash with app as its application. flash has to be a

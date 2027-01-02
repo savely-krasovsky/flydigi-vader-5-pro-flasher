@@ -2,6 +2,12 @@
 
 **English** | [Русский](how-it-works.ru.md)
 
+Every chip is updated in the same order: the image is checked, the device is
+identified, you confirm, the chip is written and verified, and the updater waits
+for the device and reports what it runs. The image itself tells which chip it is
+for. Ctrl+C stops a command at its next step, and the last line says in which
+state the device is.
+
 `inspect` and `--dry-run` read the board identity, the versions and the CRC of the
 installed radio image. They never enter update mode.
 

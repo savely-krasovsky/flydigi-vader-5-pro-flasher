@@ -11,11 +11,13 @@ import (
 )
 
 // errNotActivated marks failures before the new image was marked as valid.
-var errNotActivated = errors.New("the new Main image was not activated")
+var errNotActivated = errors.New("the controller keeps its old Main image")
 
 func (u *updater) programMain(ctx context.Context, s *device.Session, w mainloader.Waiter, img *firmware.Image, legacy bool) error {
 	ctx, cancel := context.WithTimeout(ctx, mainloader.Timeout)
 	defer cancel()
+
+	fmt.Fprintln(u.out, "Switching Main to loader mode. Nothing is written yet.")
 
 	acked, err := device.RequestMode(ctx, s.Config, 0, legacy, legacy)
 	if err != nil {
@@ -23,7 +25,7 @@ func (u *updater) programMain(ctx context.Context, s *device.Session, w mainload
 	}
 
 	if !acked {
-		fmt.Fprintln(u.out, "Main did not acknowledge the mode switch; waiting for the loader on the same USB port.")
+		fmt.Fprintln(u.out, "Main did not confirm the switch. Waiting for its loader on the same USB port.")
 	}
 
 	// The normal USB device is about to disappear.
@@ -35,7 +37,7 @@ func (u *updater) programMain(ctx context.Context, s *device.Session, w mainload
 	}
 	defer l.Close()
 
-	fmt.Fprintln(u.out, "Main loader found. Writing the spare slot.")
+	fmt.Fprintln(u.out, "Main is in loader mode. Writing the spare slot; the running image stays until it is verified.")
 
 	if err := mainloader.Stage(ctx, l, img, u.out); err != nil {
 		return fmt.Errorf("%w: %w", errNotActivated, err)
@@ -47,7 +49,7 @@ func (u *updater) programMain(ctx context.Context, s *device.Session, w mainload
 
 	// The reset can cut off its own reply. The restarted controller decides.
 	if err := mainloader.Restart(l); err != nil {
-		fmt.Fprintf(u.out, "Loader disconnected during reset (%v).\n", err)
+		fmt.Fprintf(u.out, "Restart request: %v. Waiting for the controller.\n", err)
 	}
 
 	return nil

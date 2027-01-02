@@ -78,13 +78,13 @@ To go back, do the same with the factory files.
 | Message | What to do |
 | --- | --- |
 | Windows protected your PC | The program is not signed. Choose More info, then Run anyway |
-| `no F5 (37D7:2401) HID device found` | Try another cable and another USB port |
+| `no Vader 5 Pro found` | Try another cable and another USB port |
 | `multiple F5 USB devices` | Leave only the cable or only the receiver connected |
 | `close ... before flashing` | Quit that program, also from the tray |
-| `cancelled before update mode` | The phrase did not match. Nothing was written, try again |
+| `the phrase did not match` | Nothing was written, try again |
 | `expected wired F5 mode 0, got mode 1` | Move the mode switch on the back to another position and back, then try again |
-| `the new Main image was not activated` | The old firmware is still there. Keep the cable connected, wait two minutes and run `inspect` |
-| `Device state is uncertain` | Keep the cable connected and do not retry. Save the message and [open an issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
+| `the controller keeps its old Main image` | Keep the cable connected, wait two minutes and run `inspect` |
+| `the state of the device is unknown` | Keep the cable connected and run `inspect`. If it does not show the device, save the message and [open an issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
 
 ## Linux and macOS
 

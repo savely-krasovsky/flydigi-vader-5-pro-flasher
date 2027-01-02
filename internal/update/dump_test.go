@@ -85,11 +85,11 @@ func TestDump(t *testing.T) {
 					t.Fatalf("%d bytes, %v, %v\n%s", len(got), err, rerr, &log)
 				}
 
-				if f.Resets != 1 || strings.Contains(log.String(), "did not take") {
+				if f.Resets != 1 || strings.Contains(log.String(), "Restart request") {
 					t.Errorf("%d resets, log: %s", f.Resets, &log)
 				}
 
-				if !strings.Contains(log.String(), "Nothing was written") || !strings.Contains(log.String(), "SHA-256") {
+				if !strings.Contains(log.String(), "nothing was written") || !strings.Contains(log.String(), "SHA-256") {
 					t.Errorf("log: %s", &log)
 				}
 			})
@@ -106,7 +106,7 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 		ok      bool
 		mention string
 	}{
-		{"legacy firmware", 0x7154, 0x1026, 1, true, "did not acknowledge"},
+		{"legacy firmware", 0x7154, 0x1026, 1, true, "did not confirm"},
 		{"modern firmware", 0x7228, 0x1048, 0, false, "context deadline exceeded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

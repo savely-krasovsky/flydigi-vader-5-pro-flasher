@@ -236,7 +236,7 @@ func parseSI(b []byte) (*Image, error) {
 		return nil, errors.New("SI UFW is not a verified factory image (SHA-256)")
 	}
 
-	return &Image{SI, b, crcMPEG2(parts[0]), digest, false}, nil
+	return &Image{Target: SI, Data: b, CRC: crcMPEG2(parts[0]), Digest: digest}, nil
 }
 
 func verifiedSIParts(img *Image) (*ufwParts, error) {

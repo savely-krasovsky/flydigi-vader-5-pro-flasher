@@ -102,7 +102,8 @@ func TestReadTarget(t *testing.T) {
 		t.Fatal("a missing file was read")
 	}
 
-	if _, _, err := CheckImage(testkit.Stock(t, "si_chip_V3518.ufw")); err != nil {
+	img, err := firmware.Read(testkit.Stock(t, "si_chip_V3518.ufw"))
+	if err != nil || CheckImage(img) != nil {
 		t.Fatal(err)
 	}
 }
