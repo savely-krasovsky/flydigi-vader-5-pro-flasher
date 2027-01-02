@@ -25,7 +25,12 @@ func romRead(out bool, cdb [16]byte, data []byte) bool {
 // DumpROM saves the mask ROM of a chip that is in BR23 mode, before a loader
 // is started: the ROM itself answers the memory read. What was read is saved
 // even if a later block fails.
-func DumpROM(ctx context.Context, location, output string) error {
+func DumpROM(ctx context.Context, output string) error {
+	location, err := LoaderPort()
+	if err != nil {
+		return err
+	}
+
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
 		return errors.New("the output file already exists or cannot be checked")
 	}
@@ -54,30 +59,5 @@ func DumpROM(ctx context.Context, location, output string) error {
 		}
 
 		return failed
-	})
-}
-
-// Dump saves the full flash of a chip that is already in BR23 mode.
-func Dump(ctx context.Context, location, loaderPath, output string) error {
-	blob, err := os.ReadFile(loaderPath)
-	if err != nil {
-		return err
-	}
-
-	if err := verifyOpenLoader(blob); err != nil {
-		return err
-	}
-
-	if _, err := os.Lstat(output); !os.IsNotExist(err) {
-		return errors.New("the output file already exists or cannot be checked")
-	}
-
-	return withDevice(ctx, location, func(xfer exchange, enable func(bool), check func() error) error {
-		data, err := readPhysicalFlash(ctx, blob, xfer)
-		if err != nil {
-			return err
-		}
-
-		return saveFlash(output, data)
 	})
 }

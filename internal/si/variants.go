@@ -97,13 +97,6 @@ func normalSourceAllowed(source, target uint16) bool {
 	return slices.Contains(stockSources(target), source)
 }
 
-// physicalHash is the digest of the factory payload, empty if there is none.
-func physicalHash(version uint16) string {
-	v, _ := findVariant(version)
-
-	return v.payload
-}
-
 func verifiedSourceFlash(before []byte, source uint16) bool {
 	return len(before) == physicalFlashSize &&
 		verifiedSourceDigest(fmt.Sprintf("%x", sha256.Sum256(before[:firmware.SIFlashSize])), source)

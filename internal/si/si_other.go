@@ -19,6 +19,10 @@ func ProbeRAM(_ context.Context, _ string) error {
 	return errors.New("SI RAM inspection is supported only on Linux and Windows")
 }
 
+func findLoaderPort() (string, error) {
+	return "", errors.New("SI access is supported only on Linux and Windows")
+}
+
 func withDevice(_ context.Context, _ string, _ deviceAction) error {
 	return errors.New("SI access is supported only on Linux and Windows (experimental)")
 }
@@ -34,10 +38,6 @@ func withDeviceLocked(ctx context.Context, location string, action deviceAction)
 
 func resetLoaderLocked(ctx context.Context, location string) error {
 	return ResetLoader(ctx, location)
-}
-
-func enterBR23(_ context.Context, _ *device.Session) error {
-	return errors.New("the switch to BR23 mode is not supported on this OS")
 }
 
 func enterBR23With(_ context.Context, _ *device.Session, _ func(context.Context, *device.Session) error) error {

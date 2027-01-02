@@ -38,6 +38,9 @@ func enumerate() ([]hid.DeviceInfo, error) {
 	return infos, nil
 }
 
+// ErrNotFound is returned when no controller or receiver is connected.
+var ErrNotFound = errors.New("no F5 (37D7:2401) HID device found")
+
 // singleDevice requires all interfaces to belong to one USB device and returns
 // its location, which names the port and stays the same after a restart.
 func singleDevice(infos []hid.DeviceInfo) (string, error) {
@@ -60,7 +63,7 @@ func singleDevice(infos []hid.DeviceInfo) (string, error) {
 	}
 
 	if location == "" {
-		return "", errors.New("no F5 (37D7:2401) HID device found")
+		return "", ErrNotFound
 	}
 
 	return location, nil

@@ -5,5 +5,5 @@ package main
 import "errors"
 
 func embeddedSIComponents() (map[string][]byte, error) {
-	return nil, errors.New("pack-si requires --template STOCK.ufw or a local build with embedded SI components")
+	return nil, errors.New("si pack needs --template STOCK.ufw or a local build with embedded SI components")
 }

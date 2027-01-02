@@ -92,6 +92,31 @@ func findBR23USB(location string) (string, map[string]string, error) {
 	return instance, parents, err
 }
 
+// findLoaderPort returns the port of the only BR23 device.
+func findLoaderPort() (string, error) {
+	var ports []string
+
+	err := usb.Each(func(set windows.DevInfo, info *windows.DevInfoData, id string) error {
+		if !strings.HasPrefix(id, br23WindowsID+"\\") {
+			return nil
+		}
+
+		port, err := usb.LocationPath(set, info)
+		if err != nil {
+			return err
+		}
+
+		ports = append(ports, port)
+
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return onlyLoaderPort(ports)
+}
+
 func diskDetail(set windows.DevInfo, index uint32) (windows.DevInfoData, string, error) {
 	var info windows.DevInfoData
 

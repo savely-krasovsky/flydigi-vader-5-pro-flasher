@@ -15,13 +15,12 @@ import (
 
 // Keep the update sequence independent of the system HID and console APIs.
 type updater struct {
-	discover                   func() (device.Attachment, error)
-	open                       func(device.Attachment) (*device.Session, error)
-	prepareLoader              func(device.Attachment) (mainloader.Waiter, error)
-	ensureIdle                 func() error
-	confirm                    func(*firmware.Image) error
-	out                        io.Writer
-	siCompatibleLightingSource bool
+	discover      func() (device.Attachment, error)
+	open          func(device.Attachment) (*device.Session, error)
+	prepareLoader func(device.Attachment) (mainloader.Waiter, error)
+	ensureIdle    func() error
+	confirm       func(*firmware.Image) error
+	out           io.Writer
 }
 
 // Factory Main 7.2.2.8 was released together with RF 1.0.4.8, and the only
@@ -182,7 +181,7 @@ func (u *updater) checkReturn(ctx context.Context, old device.Attachment, id dev
 
 func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled bool) error {
 	if img != nil && img.Target == firmware.SI && writeEnabled {
-		return errors.New("SI writes require the dedicated native SI workflow")
+		return errors.New("SI writes go through si.Flash")
 	}
 
 	a, err := u.discover()
@@ -212,26 +211,11 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 	}
 
 	if img.Target == firmware.SI {
-		if a.Kind != firmware.RF {
-			return errors.New("SI requires wired controller")
-		}
-
-		if u.siCompatibleLightingSource {
-			want := firmware.SIVersion(img)
-			if want != firmware.SI3518 && want != firmware.SI3605 {
-				return errors.New("unverified SI image")
-			}
-
-			if err := si.ValidateTransition(a, id, want, want == firmware.SI3605); err != nil {
-				return err
-			}
-
-			fmt.Fprintln(u.out, "Compatible lighting source: exact stock reference validated; physical payload compatibility NOT checked in dry-run. A fresh backup and source validation are required before any erase/program.")
-		} else if err := si.CheckTransition(id, img); err != nil {
+		if err := si.CheckController(a, id); err != nil {
 			return err
 		}
 
-		fmt.Fprintf(u.out, "Dry run: SI %s -> %s; no update mode entered, no flash written.\n", firmware.FormatVersion(id.SI), firmware.FormatVersion(firmware.SIVersion(img)))
+		fmt.Fprintln(u.out, "Dry run: the SI chip of this controller can be reached. What its flash holds is read only by flash or backup. Nothing was switched or written.")
 
 		return nil
 	}

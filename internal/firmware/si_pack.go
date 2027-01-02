@@ -69,7 +69,7 @@ func PackSI(path string, files map[string][]byte) (*Image, error) {
 func packSI(app []byte, files map[string][]byte) (*Image, error) {
 	version := siAppVersion(app)
 	if version == 0 {
-		return nil, errors.New("pack-si requires the exact factory SI 3.5.1.8 or 3.6.0.5 application")
+		return nil, errors.New("si pack needs the exact factory SI 3.5.1.8 or 3.6.0.5 application")
 	}
 
 	prefix := fmt.Sprintf("%04x-", version)

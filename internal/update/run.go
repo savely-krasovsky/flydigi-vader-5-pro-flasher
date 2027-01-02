@@ -2,13 +2,11 @@ package update
 
 import (
 	"context"
-	"errors"
 	"os"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
@@ -17,11 +15,6 @@ type Options struct {
 	// Without Write the device is only checked.
 	Write   bool
 	Confirm func(*firmware.Image) error
-
-	// A dry run may accept a lighting-only variant of the stock SI firmware at
-	// Source, see si.CompatibleSourceReference.
-	SICompatibleLightingSource bool
-	Source                     string
 }
 
 func newUpdater() updater {
@@ -37,16 +30,6 @@ func newUpdater() updater {
 // Run checks the connected device and updates it with the image. It only
 // shows the device without an image.
 func Run(ctx context.Context, img *firmware.Image, o Options) error {
-	if o.SICompatibleLightingSource {
-		if o.Write || img == nil || img.Target != firmware.SI {
-			return errors.New("compatible lighting dry-run requires SI target and --dry-run")
-		}
-
-		if _, err := si.CompatibleSourceReference(o.Source, firmware.SI3605, true); err != nil {
-			return err
-		}
-	}
-
 	release, err := usb.Lock()
 	if err != nil {
 		return err
@@ -55,7 +38,6 @@ func Run(ctx context.Context, img *firmware.Image, o Options) error {
 
 	u := newUpdater()
 	u.confirm = o.Confirm
-	u.siCompatibleLightingSource = o.SICompatibleLightingSource
 
 	return u.run(ctx, img, o.Write)
 }

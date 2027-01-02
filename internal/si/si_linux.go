@@ -40,6 +40,34 @@ func nearestUSBDevice(path string) (string, error) {
 	return "", errors.New("SCSI node has no USB device parent")
 }
 
+// findLoaderPort returns the port of the only BR23 device.
+func findLoaderPort() (string, error) {
+	entries, err := os.ReadDir("/sys/bus/usb/devices")
+	if err != nil {
+		return "", err
+	}
+
+	var ports []string
+
+	for _, ent := range entries {
+		// Interfaces have a colon in their name.
+		if strings.Contains(ent.Name(), ":") {
+			continue
+		}
+
+		port, err := filepath.EvalSymlinks(filepath.Join("/sys/bus/usb/devices", ent.Name()))
+		if err != nil {
+			continue
+		}
+
+		if id, _, err := usb.Numbers(port); err == nil && id == loaderUSB {
+			ports = append(ports, port)
+		}
+	}
+
+	return onlyLoaderPort(ports)
+}
+
 // Select only the BR23 SCSI generic node at the previously inspected physical
 // USB port. Never fall back to another port, a block device or the first disk.
 func findSG(location, sgRoot string) (sgNode, error) {

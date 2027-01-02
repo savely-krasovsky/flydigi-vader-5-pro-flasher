@@ -44,10 +44,6 @@ func isolatedUSBTree(entries []string, target string) bool {
 	return seen
 }
 
-func enterBR23(ctx context.Context, s *device.Session) error {
-	return enterBR23With(ctx, s, requestEntry)
-}
-
 func enterBR23With(ctx context.Context, s *device.Session, request func(context.Context, *device.Session) error) (err error) {
 	loc, err := filepath.EvalSymlinks(s.Location)
 	if err != nil {

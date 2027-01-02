@@ -8,10 +8,6 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 )
 
-func enterBR23(ctx context.Context, s *device.Session) error {
-	return enterBR23With(ctx, s, requestEntry)
-}
-
 func enterBR23With(ctx context.Context, s *device.Session, request func(context.Context, *device.Session) error) error {
 	return withAdmin(processElevated, func() error {
 		location := s.Location

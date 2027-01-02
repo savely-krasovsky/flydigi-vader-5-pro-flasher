@@ -190,7 +190,12 @@ func Probe(ctx context.Context, s *Session) (Identity, error) {
 		}
 
 		if h[6] != want {
-			return id, fmt.Errorf("expected wired F5 mode %d, got mode %d", want, h[6])
+			return id, fmt.Errorf(
+				"expected wired F5 mode %d, got mode %d: the controller does not see the cable as its connection; "+
+					"move the mode switch to another position and back, then retry",
+				want,
+				h[6],
+			)
 		}
 	case firmware.Dongle:
 		want := byte(1)

@@ -6,7 +6,8 @@
 [![Release](https://img.shields.io/github/v/release/savely-krasovsky/flydigi-vader-5-pro-flasher)](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/releases/latest)
 
 Unofficial firmware flasher for the Flydigi Vader 5 Pro and its USB receiver.
-It writes factory and custom images from a file. No firmware is included.
+It writes factory and custom images from a file. No firmware of the controller is
+included.
 
 > [!WARNING]
 > **A bad image or an interrupted update can brick the device, and there is no
@@ -79,6 +80,7 @@ To go back, do the same with the factory files.
 | `multiple F5 USB devices` | Leave only the cable or only the receiver connected |
 | `close ... before flashing` | Quit that program, also from the tray |
 | `cancelled before update mode` | The phrase did not match. Nothing was written, try again |
+| `expected wired F5 mode 0, got mode 1` | Move the mode switch on the back to another position and back, then try again |
 | `the new Main image was not activated` | The old firmware is still there. Keep the cable connected, wait two minutes and run `inspect` |
 | `Device state is uncertain` | Keep the cable connected and do not retry. Save the message and [open an issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
 
@@ -113,13 +115,28 @@ go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
 | --- | --- |
 | `inspect` | Shows the connected device and its versions |
 | `verify [TARGET] IMAGE` | Checks an image without a device |
-| `flash --dry-run TARGET IMAGE` | Checks the image and the device, writes nothing |
-| `flash TARGET IMAGE` | Writes the image |
+| `flash --dry-run [TARGET] IMAGE` | Checks the image and the device, writes nothing |
+| `flash [TARGET] IMAGE` | Writes the image |
+| `backup si [FILE]` | Saves the whole flash of the SI chip |
 | `dump [--start ADDR] [--size BYTES] FILE` | Saves a part of the Main flash, by default the boot code |
 
-`TARGET` is `main`, `rf`, `dongle` or `si`. `--help` lists the remaining commands and
-options. `verify` cannot tell whether an image will boot, so use only images that
-you trust.
+`TARGET` is `main`, `rf`, `dongle` or `si`. It can be left out, because the image
+tells which chip it is for; only a custom SI application needs `si`. `--help` lists
+the options and the `si` commands for developers. `verify` cannot tell whether an
+image will boot, so use only images that you trust.
+
+## The SI chip
+
+SI is the companion chip that drives the display board. One command in an
+administrator terminal writes it, a custom application or a factory file alike,
+and saves its flash first:
+
+```powershell
+.\flydigi-vader-5-pro-flasher.exe flash si F5-SI.bin
+```
+
+Read [SI updates](docs/si.md) before you try: an SI image that does not start
+cannot be replaced over USB.
 
 ## Updating from 7.1.x
 
@@ -143,7 +160,7 @@ are.
 ## More
 
 - [How an update works](docs/how-it-works.md): checks, the Main loader, flash dumps.
-- [SI updates](docs/si.md): requirements, backup and recovery.
+- [SI updates](docs/si.md): what can be written, backup, and what to do when it stops.
 
 ## Development
 
@@ -165,7 +182,8 @@ Pushing a `v*` tag publishes a release with [GoReleaser](https://goreleaser.com)
   support for Main 7.1.x.
 - [jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool) and
   [jl-misctools](https://github.com/kagaimiq/jl-misctools), the references for the
-  SI protocol and file format.
+  SI protocol and file format. The flasher contains `br23loader.bin` of the first,
+  the loader it starts in the RAM of the SI chip.
 - [telesma-app/hid](https://github.com/telesma-app/hid) for the access to the device.
 
 [MIT license](LICENSE). Not affiliated with Flydigi.

@@ -101,11 +101,13 @@ func TestPrewriteReadRetryPolicy(t *testing.T) {
 	}
 }
 
-func TestPrewriteNoLoaderErrorMessage(t *testing.T) {
-	err := flashJob{sourceVersion: 0x3605, target: fixtureImage(0x3518)}.run(context.Background(), "mock", func(context.Context, string, deviceAction) error {
+func TestJobReportsAChipThatDoesNotOpen(t *testing.T) {
+	job := flashJob{}
+
+	err := job.run(context.Background(), "mock", func(context.Context, string, deviceAction) error {
 		return errors.New("readiness failure")
 	}, retryablePrewriteRead)
-	if err == nil || !strings.Contains(err.Error(), "the SI chip could not be opened") || !strings.Contains(err.Error(), "nothing was written to flash") {
+	if err == nil || !strings.Contains(err.Error(), "the SI chip could not be opened") || job.written {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

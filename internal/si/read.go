@@ -15,9 +15,8 @@ import (
 
 var le = binary.LittleEndian
 
-// The loader is br23loader.bin of jl-uboot-tool, supplied by the user. Builds
-// do not contain it: the copy in internal/testkit/testdata is only read by
-// the tests.
+// The loader is br23loader.bin of jl-uboot-tool, embedded by the br23loader
+// package. Only this exact file is started.
 const (
 	loaderSHA256      = "7384429e33ee1f340fbffe46aa928a0099c163e1374a40f6f9f27468a6f16ddf"
 	loaderSize        = 11264
@@ -70,7 +69,7 @@ func loaderCDB(op uint16, address uint32, size uint16, data []byte) [16]byte {
 // verifyOpenLoader accepts only the pinned loader.
 func verifyOpenLoader(blob []byte) error {
 	if len(blob) != loaderSize || fmt.Sprintf("%x", sha256.Sum256(blob)) != loaderSHA256 {
-		return errors.New("the loader file is not the expected br23loader.bin")
+		return errors.New("the SI loader is not the expected br23loader.bin")
 	}
 
 	return nil
@@ -181,12 +180,6 @@ func verifyRunningLoader(ctx context.Context, xfer exchange) error {
 	return err
 }
 
-// readPrewriteCanary is readPrewriteBound without a known loader identity.
-func readPrewriteCanary(ctx context.Context, xfer exchange, check func() error) ([]byte, error) {
-	var identity loaderIdentity
-	return readPrewriteBound(ctx, xfer, check, &identity, retryablePrewriteRead)
-}
-
 // verifyLoaderBinding checks that the chip is still attached and that the
 // running loader reports the flash chip and buffer size it reported first. An
 // empty identity is filled by the first call.
@@ -239,28 +232,10 @@ func readPrewriteBound(
 	return data, nil
 }
 
-// confirmBackupStillExact reads the whole flash once more after the
-// confirmation and compares it with the backup. See compareFlash.
-func confirmBackupStillExact(
-	ctx context.Context,
-	xfer exchange,
-	check func() error,
-	identity *loaderIdentity,
-	before []byte,
-	retryable func(error) bool,
-) error {
-	return compareFlash(ctx, xfer, check, identity, before, retryable, preEraseComparison)
-}
-
 // comparison holds the messages of one full flash comparison.
 type comparison struct{ stage, mismatch, progress string }
 
 var (
-	preEraseComparison = comparison{
-		stage:    "SI read after the confirmation",
-		mismatch: "the flash differs from the backup",
-		progress: "Comparing the flash with the backup",
-	}
 	postWriteComparison = comparison{
 		stage:    "SI verification read",
 		mismatch: "the flash differs from the written SI or the saved tail",

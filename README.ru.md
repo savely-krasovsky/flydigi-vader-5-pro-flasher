@@ -6,7 +6,8 @@
 [![Release](https://img.shields.io/github/v/release/savely-krasovsky/flydigi-vader-5-pro-flasher)](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/releases/latest)
 
 Неофициальный прошивальщик для геймпада Flydigi Vader 5 Pro и его USB-приёмника.
-Записывает заводские и кастомные прошивки из файла. Самих прошивок в комплекте нет.
+Записывает заводские и кастомные прошивки из файла. Самих прошивок геймпада в
+комплекте нет.
 
 > [!WARNING]
 > **Плохой образ или прерванное обновление могут превратить устройство в кирпич,
@@ -80,6 +81,7 @@
 | `multiple F5 USB devices` | Оставьте подключённым что-то одно: кабель или приёмник |
 | `close ... before flashing` | Закройте указанную программу, в том числе в трее |
 | `cancelled before update mode` | Фраза не совпала. Ничего не записано, попробуйте ещё раз |
+| `expected wired F5 mode 0, got mode 1` | Передвиньте переключатель режима на задней стороне в другое положение и обратно, затем попробуйте ещё раз |
 | `the new Main image was not activated` | Старая прошивка на месте. Не отключайте кабель, подождите две минуты и выполните `inspect` |
 | `Device state is uncertain` | Состояние устройства неизвестно. Не отключайте кабель и не повторяйте прошивку. Сохраните сообщение и [создайте issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
 
@@ -116,13 +118,29 @@ go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
 | --- | --- |
 | `inspect` | Показывает подключённое устройство и его версии |
 | `verify [TARGET] IMAGE` | Проверяет образ без устройства |
-| `flash --dry-run TARGET IMAGE` | Проверяет образ и устройство, ничего не записывает |
-| `flash TARGET IMAGE` | Записывает образ |
+| `flash --dry-run [TARGET] IMAGE` | Проверяет образ и устройство, ничего не записывает |
+| `flash [TARGET] IMAGE` | Записывает образ |
+| `backup si [FILE]` | Сохраняет всю флеш-память чипа SI |
 | `dump [--start ADDR] [--size BYTES] FILE` | Сохраняет часть флеш-памяти Main, по умолчанию загрузочный код |
 
-`TARGET` – это `main`, `rf`, `dongle` или `si`, `IMAGE` – файл прошивки. Остальные
-команды и параметры показывает `--help`. `verify` не может определить, запустится ли
-образ, поэтому используйте только те образы, которым доверяете.
+`TARGET` – это `main`, `rf`, `dongle` или `si`, `IMAGE` – файл прошивки. `TARGET`
+можно не писать: по образу видно, для какого он чипа. `si` нужен только для
+кастомного приложения SI. Параметры и команды `si` для разработчиков показывает
+`--help`. `verify` не может определить, запустится ли образ, поэтому используйте
+только те образы, которым доверяете.
+
+## Чип SI
+
+SI – вспомогательный чип, он управляет платой с дисплеем. Его записывает одна команда
+в терминале администратора, и кастомное приложение, и заводской файл, а перед
+записью она сохраняет его флеш-память:
+
+```powershell
+.\flydigi-vader-5-pro-flasher.exe flash si F5-SI.bin
+```
+
+Сначала прочитайте [Обновление SI](docs/si.ru.md): образ SI, который не запускается,
+по USB заменить нельзя.
 
 ## Обновление с 7.1.x
 
@@ -148,7 +166,8 @@ go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
 
 - [Как проходит обновление](docs/how-it-works.ru.md): проверки, загрузчик Main,
   дампы флеш-памяти.
-- [Обновление SI](docs/si.ru.md): требования, резервная копия и восстановление.
+- [Обновление SI](docs/si.ru.md): что можно записать, резервная копия и что делать,
+  если запись остановилась.
 
 ## Разработка
 
@@ -170,7 +189,8 @@ go build -trimpath .
 - [AltMugen](https://github.com/AltMugen) – обновление SI и поддержка Main 7.1.x.
 - [jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool) и
   [jl-misctools](https://github.com/kagaimiq/jl-misctools) – справочники по протоколу
-  и формату файлов SI.
+  и формату файлов SI. В прошивальщик встроен `br23loader.bin` из первого: этот
+  загрузчик запускается в оперативной памяти чипа SI.
 - [telesma-app/hid](https://github.com/telesma-app/hid) – доступ к устройству.
 
 [Лицензия MIT](LICENSE). Проект не связан с Flydigi.

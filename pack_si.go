@@ -27,12 +27,7 @@ func packSI(o options) error {
 		return err
 	}
 
-	pack := firmware.PackSI
-	if o.custom {
-		pack = firmware.PackSICustom
-	}
-
-	img, err := pack(o.path, files)
+	img, err := firmware.PackSI(o.path, files)
 	if err != nil {
 		return err
 	}
@@ -45,12 +40,6 @@ func packSI(o options) error {
 	_, writeErr := f.Write(img.Data)
 	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return err
-	}
-
-	if o.custom {
-		fmt.Printf("Custom SI in the 3.6.0.5 container, %d bytes, SHA-256 %x. Only flash-si-open --custom writes it.\n", len(img.Data), img.Digest)
-
-		return nil
 	}
 
 	fmt.Printf("Verified factory SI %s, %d bytes, SHA-256 %x\n", firmware.FormatVersion(firmware.SIVersion(img)), len(img.Data), img.Digest)

@@ -6,11 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
-	"strings"
 	"testing"
-
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
 // The tests run silent. A test that checks the messages captures them.
@@ -31,66 +27,6 @@ func captureMessages(t *testing.T) *bytes.Buffer {
 	t.Cleanup(func() { messages = old })
 
 	return &b
-}
-
-// Scripts read the last marker to learn whether the controller returned and
-// whether a backup exists.
-func TestRefusalMarkers(t *testing.T) {
-	a := device.Attachment{Kind: firmware.RF, Location: "port"}
-	id := device.Identity{Main: mainLegacy, SI: firmware.SI3605, Version: rfVersion}
-	lost := errors.New("did not return")
-
-	for _, tc := range []struct {
-		name    string
-		failure error
-		reset   error
-		wait    error
-		want    []string
-	}{
-		{"returned after a refusal with a backup", &preWriteRefusal{reason: errors.New("unknown source"), backupSaved: true}, nil, nil, []string{
-			"The SI update was refused before writing. Restarting the controller.",
-			"SI_PREWRITE_RETURN_VERIFIED backup_saved=true",
-		}},
-		{"returned after a refusal without a backup", &preWriteRefusal{reason: errors.New("disk full")}, nil, nil, []string{
-			"The SI update was refused before writing. Restarting the controller.",
-			"SI_PREWRITE_RETURN_VERIFIED backup_saved=false",
-		}},
-		{"reset reply lost but returned", &preWriteRefusal{reason: errors.New("declined"), backupSaved: true}, errors.New("stalled"), nil, []string{
-			"The SI update was refused before writing. Restarting the controller.",
-			"Restart request: stalled. Waiting for the controller.",
-			"SI_PREWRITE_RETURN_VERIFIED backup_saved=true",
-		}},
-		{"not returned", &preWriteRefusal{reason: errors.New("declined"), backupSaved: true}, nil, lost, []string{
-			"The SI update was refused before writing. Restarting the controller.",
-			"SI_PREWRITE_RETURN_UNVERIFIED backup_saved=true",
-		}},
-		{"already stock", &preWriteRefusal{reason: errAlreadyFactory, backupSaved: true}, nil, nil, []string{
-			"The flash already holds the target SI. Restarting the controller without writing.",
-			"SI_NOOP_RETURN_VERIFIED backup_saved=true",
-		}},
-		{"already stock but not returned", &preWriteRefusal{reason: errAlreadyFactory, backupSaved: true}, nil, lost, []string{
-			"The flash already holds the target SI. Restarting the controller without writing.",
-			"SI_PREWRITE_RETURN_UNVERIFIED backup_saved=true",
-		}},
-		{"failure after the first write", errors.New("SI state uncertain"), nil, nil, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := captureMessages(t)
-
-			_ = recoverRefusal(context.Background(), a, id, tc.failure,
-				func(context.Context, string) error { return tc.reset },
-				func(context.Context, device.Attachment, device.Identity) error { return tc.wait })
-
-			want := ""
-			if len(tc.want) != 0 {
-				want = strings.Join(tc.want, "\n") + "\n"
-			}
-
-			if got.String() != want {
-				t.Fatalf("messages:\n%swant:\n%s", got, want)
-			}
-		})
-	}
 }
 
 // One retried read is announced, and only one.

@@ -5,52 +5,25 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
-	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 )
 
-// expectedWrittenStock is the flash an update to target leaves behind: the
-// factory payload followed by the tail of the backup taken before it. The
-// backup must have the SHA-256 that was printed when it was saved.
-func expectedWrittenStock(target *firmware.Image, before []byte, backupSHA string) ([]byte, error) {
-	expectedHash, err := hex.DecodeString(backupSHA)
-	if err != nil || len(expectedHash) != sha256.Size || len(before) != physicalFlashSize {
-		return nil, errors.New("the full SI backup and its SHA-256 are required")
-	}
-
-	got := sha256.Sum256(before)
-	if !bytes.Equal(got[:], expectedHash) {
-		return nil, errors.New("the SI backup has another SHA-256")
-	}
-
-	if target == nil || target.Target != firmware.SI || !verifiedStockSourceForTarget(before, firmware.SIVersion(target)) {
-		return nil, errors.New("the SI backup does not hold a factory SI this target can replace")
-	}
-
-	prefix, err := firmware.SIPayload(target)
+// expectedWritten is the flash that writing t over the backup leaves behind:
+// the image, then the tail of the backup.
+func expectedWritten(t *target, before []byte) ([]byte, error) {
+	payload, err := t.payloadFor(before)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the backup is not one this image was written over: %w", err)
 	}
 
 	out := bytes.Clone(before)
-	copy(out, prefix)
+	copy(out, payload)
 
 	return out, nil
-}
-
-func verifiedStockSourceForTarget(before []byte, target uint16) bool {
-	for _, source := range stockSources(target) {
-		if verifiedSourceFlash(before, source) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // verifyWrittenWith compares the flash with expected through a loader that
@@ -94,7 +67,7 @@ func verifyWrittenWith(
 
 	fmt.Fprintf(
 		messages,
-		"SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; the flash holds the target SI and the tail of the backup. The chip was not restarted.\n",
+		"SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; the flash holds the image and the tail of the backup. The chip was not restarted.\n",
 		len(expected),
 		sha256.Sum256(expected),
 	)
@@ -102,9 +75,10 @@ func verifyWrittenWith(
 	return nil
 }
 
-// VerifyWritten compares the flash with the target image and an earlier backup.
-func VerifyWritten(ctx context.Context, location, targetPath, backupPath, backupSHA string) error {
-	target, err := firmware.Read(targetPath)
+// VerifyWritten compares the flash of a chip whose loader still runs with
+// the image and the backup taken before it was written.
+func VerifyWritten(ctx context.Context, imagePath, backupPath string) error {
+	t, err := readTarget(imagePath)
 	if err != nil {
 		return err
 	}
@@ -114,16 +88,21 @@ func VerifyWritten(ctx context.Context, location, targetPath, backupPath, backup
 		return err
 	}
 
-	expected, err := expectedWrittenStock(target, before, backupSHA)
+	expected, err := expectedWritten(t, before)
 	if err != nil {
 		return err
 	}
 
-	if err = preflightEntry(); err != nil {
+	if err = supported(); err != nil {
 		return err
 	}
 
 	if err = device.EnsureIdle(); err != nil {
+		return err
+	}
+
+	location, err := LoaderPort()
+	if err != nil {
 		return err
 	}
 

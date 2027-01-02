@@ -2,137 +2,127 @@
 
 **English** | [Русский](si.ru.md)
 
-SI is the companion JieLi chip of the controller. Its update is experimental and
-works on Windows and Linux only. Flydigi's own software can update it too.
+SI is the companion JieLi chip of the controller: it drives the display board.
+Its update is experimental and works on Windows and Linux only. Flydigi's own
+software can update it too.
 
-## What is supported
+> [!WARNING]
+> The running SI firmware is what lets the flasher in. **An SI image that does not
+> start cannot be replaced over USB**, and a write that is cut off can leave one.
+> Do not unplug the cable or close the terminal while SI is written.
 
-- Factory SI 3.5.1.8 to 3.6.0.5 and back, with Main 7.1.5.4 and RF 1.0.4.8.
-  The physical 3.5.1.8 source check also accepts one exact observed factory
-  marker variant; its code and layout match the reference. All other unknown
-  markers remain refused.
-- SI 3.5.1.7 → factory 3.6.0.5 only with the same Main/RF prerequisites.
-  This source-only path recognizes one exact 233472-byte physical payload
-  and marker from two matching full reads. Unknown 3.5.1.7 variants still
-  fail before erase/program, after the backup. No source container or
-  downgrade to 3.5.1.7 is supported.
-- Nothing else: other versions are refused, and custom SI images too, except by the
-  [developer commands](#custom-si-images).
+## What you can write
+
+| File | Over what |
+| --- | --- |
+| Factory `si_chip_V3605.ufw` | Factory 3.5.1.7 or 3.5.1.8, and 3.6.0.5 with any application |
+| Factory `si_chip_V3518.ufw` | Factory 3.6.0.5, also with another application |
+| A custom application, such as `F5-SI.bin` | Factory 3.6.0.5, also with another application |
+
+The flasher reads the flash of the chip first and refuses anything else. A custom
+application replaces only the application of factory 3.6.0.5: the boot code and
+every other file in the chip stay the factory's, so no factory file is needed to
+write it. Of 3.5.1.7 and 3.5.1.8 only the exact images seen on controllers are
+accepted, and there is no way back to 3.5.1.7.
 
 SI updates were tested on real controllers, here and in the first implementation
-in Vader5 Control 2.2.2. Mistakes are still possible, so keep the backup the tool
-saves.
+in Vader5 Control 2.2.2.
 
 ## You need
 
-- The original SI file, for example `si_chip_V3605.ufw`.
-- `br23loader.bin` from
-  [jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool/tree/main/data/loaderblobs/usb).
-  It runs in the RAM of the chip. Only one exact version is accepted.
+- The controller on a data cable, without the receiver, with radio 1.0.4.8 and
+  Main 7.1.5.4 or 7.2.2.8.
 - An administrator terminal on Windows, root on Linux.
 - On Linux, a USB bus with only the controller and the hubs it is connected through.
   If the update does not start, try a port of another USB controller.
+- The factory files come from Flydigi Space Station, folder
+  `app/firmware/bin/controller/f5/`: `5.0/si_chip_V3605.ufw` and
+  `4.0/si_chip_V3518.ufw`. Keep `si_chip_V3605.ufw` at hand before you write a
+  custom application.
 
-## Update
+## Write an image
 
 ```sh
-flydigi-vader-5-pro-flasher verify si si_chip_V3605.ufw
-flydigi-vader-5-pro-flasher flash --dry-run si si_chip_V3605.ufw
-flydigi-vader-5-pro-flasher flash --loader br23loader.bin --backup si-before.bin si si_chip_V3605.ufw
+flydigi-vader-5-pro-flasher flash si F5-SI.bin
 ```
 
-1. The chip restarts as a USB disk (BR23). The tool accepts only the disk at the
-   port of the controller.
-2. All 512 KiB are read twice and saved to the backup file. The installed firmware
-   must be the exact factory one.
-3. After your confirmation the flash is compared with the backup once more, then
-   written. Every erase and write is read back.
-4. The whole flash is compared again, including the part that must not change.
-5. The controller restarts, and its port, board and versions are checked.
+The same command writes a factory file, which is also the way back from a custom
+application:
 
-`--source OLD.ufw` also checks the factory file of the installed version.
+```sh
+flydigi-vader-5-pro-flasher flash si si_chip_V3605.ufw
+```
 
-**If it fails after writing has started, keep the cable connected and do not
-retry.** Writes are never repeated automatically. If it stops before that, the
-controller is restarted only when the tool can prove that nothing has changed.
+1. The image and the controller are checked, and you type the phrase. Nothing has
+   happened before that.
+2. The chip restarts as a USB disk, its loader mode. All 512 KiB of its flash are
+   read twice and saved to `si-backup-DATE-TIME.bin` in the current folder;
+   `--backup FILE` names another file.
+3. The image is written. Every erase and write is read back, then the whole flash
+   is compared, including the part that must not change.
+4. The firmware of the chip is started and the controller is awaited for a minute.
+
+`flash --dry-run si FILE` does only the checks of step 1, and `verify si FILE`
+checks the file without a controller.
+
+A flash that already holds the image is left alone. The backup is saved either
+way.
 
 ## Backup only
 
 ```sh
-flydigi-vader-5-pro-flasher backup-si br23loader.bin si-before.bin
+flydigi-vader-5-pro-flasher backup si
 ```
 
-This reads the flash twice, saves it and restarts the controller. It writes nothing
-to the flash and never overwrites a file. The folder must support hard links, as
-NTFS does.
+This saves the flash, whatever it holds, and starts the firmware again. It writes
+nothing to the flash and never overwrites a file. `backup si FILE` names the file.
+The folder must support hard links, as NTFS does.
 
-It needs RF 1.0.4.8 and Main 7.1.5.4 with SI 3.5.1.7, 3.5.1.8 or 3.6.0.5. An unknown SI image
-can be saved, but not updated.
+## If something goes wrong
 
-`--current-main` also allows Main 7.2.2.8 with SI 3.6.0.5. That was tested only with
-a custom Main build on Linux, and the version number cannot show which build is
-installed. Factory Main and backups on Windows have not been tested.
+| What you see | What to do |
+| --- | --- |
+| `SI needs an elevated process` | Open the terminal as administrator and run the command again |
+| `SI access was tested with RF 1.0.4.8` | Update the radio first: `flash rf` |
+| `did not enter loader mode` | Nothing was written. The controller restarts by itself within two minutes. Run `inspect`, then try again |
+| `the controller did not come back within a minute`, the light strip blinks yellow, or `inspect` says `got mode 1` | Move the mode switch on the back to another position and back, then run `inspect` |
+| `the SI chip is still in loader mode` | Nothing was written. Run the same command again, or `si restart` to start the firmware as it is |
+| `no controller answers, but its SI chip is in loader mode` | The same: run `flash si FILE` again or `si restart` |
+| `the flash holds ... which ... does not replace` | Nothing was written and the controller is back. Write factory 3.6.0.5 first |
+| `the flash may be partly written` or `could not be verified` | Keep the cable connected and do not retry. Save the message and the backup, and [open an issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
 
-## Check an interrupted update
+After a custom application the controller may work while `inspect` shows SI
+0.0.0.0. Then the application does not start. It cannot be replaced over USB:
+the chip has to be programmed directly.
 
-```sh
-flydigi-vader-5-pro-flasher verify-si-written --backup-sha256 SHA USB_PORT NEW.ufw BACKUP.bin
-```
+## Commands for developers
 
-If the update was interrupted after writing and the loader still runs, this compares
-the flash with the new image and the backup. It writes and restarts nothing. `SHA`
-is the checksum printed with the backup, `USB_PORT` the port shown by `inspect`.
+These work on a chip that is in loader mode. None of them takes a USB port: the
+only such chip is used.
 
-## Changed lighting colors
+| Command | What it does |
+| --- | --- |
+| `si restart` | Starts the firmware of a chip that was left in loader mode |
+| `si verify-written IMAGE BACKUP` | After an interrupted write: compares the flash with the image and with the backup saved before it. Writes and restarts nothing |
+| `si loader-info` | Checks that the chip answers |
+| `si probe-ram` | Writes, reads back and restores one block of RAM |
+| `si dump-rom FILE` | Saves the mask ROM. Works only before the loader is started |
+| `si pack APP.bin OUT.ufw` | Rebuilds a factory UFW offline, see below |
 
-An SI 3.6.0.5 whose only change is the color of the waiting and startup lighting
-can be returned to factory 3.6.0.5 or 3.5.1.8. Add
-`--compatible-lighting-source --source` with the original 3.6.0.5 file.
-
-Only 198 color bytes and the checksums over them may differ. The boot code, program,
-layout, factory marker and everything else must match the factory image, and the
-settings area is kept as it is. A valid checksum alone does not make another image
-compatible, so all other changes are refused.
-
-If the firmware is already the factory one, the tool saves the backup and restarts
-the controller without writing.
-
-## Custom SI images
-
-For developing SI firmware. A custom image is the factory 3.6.0.5 container with
-another application: the boot code, the directory layout and every other file must be
-the factory's. `verify` and `flash` refuse it.
-
-```sh
-flydigi-vader-5-pro-flasher pack-si --custom --template si_chip_V3605.ufw si.bin si-custom.ufw
-flydigi-vader-5-pro-flasher enter-si-loader
-flydigi-vader-5-pro-flasher flash-si-open --custom si_chip_V3605.ufw USB_PORT br23loader.bin si-custom.ufw si-before.bin
-flydigi-vader-5-pro-flasher reset-si-open-loader USB_PORT
-```
-
-`enter-si-loader` switches the chip to BR23 mode, prints the port and leaves the chip
-there. `flash-si-open` works on a chip in that mode. It saves the flash whatever it
-holds, asks for the phrase, writes and compares. Without `--custom` it takes a factory
-file, which is the way back.
-
-## Manual steps for developers
-
-`inspect-si-loader`, `probe-si-ram`, `dump-si-open`, `dump-si-rom` and
-`reset-si-open-loader` work with a chip that is already in BR23 mode. None of them
-writes to the flash. `dump-si-rom USB_PORT OUTPUT` saves the mask ROM of the chip and
-works only before a loader is started. The UFW
-format is described in
+The loader that runs in the RAM of the chip is `br23loader.bin` of
+[jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool/tree/main/data/loaderblobs/usb),
+built into the flasher. The UFW format is described in
 [jl-misctools](https://github.com/kagaimiq/jl-misctools) and the
 [JieLi format notes](https://kagaimiq.github.io/jielie/datafmt/newfw.html).
 
 ## Rebuild a factory UFW offline
 
-`pack-si` accepts the exact 3.5.1.8 or 3.6.0.5 application. For 3.6.0.5 use
+`si pack` accepts the exact 3.5.1.8 or 3.6.0.5 application. For 3.6.0.5 use
 `si/out/sdk/layout.bin` from [`si-reconstruction-v1`](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/tree/si-reconstruction-v1/si).
 The tool checks the final factory SHA-256 before creating a new file.
 
 ```sh
-flydigi-vader-5-pro-flasher pack-si --template si_chip_V3605.ufw layout.bin out.ufw
+flydigi-vader-5-pro-flasher si pack --template si_chip_V3605.ufw layout.bin out.ufw
 ```
 
 To embed the vendor components locally, run these commands from the flasher
@@ -141,8 +131,8 @@ repository. Supply one or both factory UFWs to the first command.
 ```sh
 go run ./tools/siembed si_chip_V3605.ufw
 go build -tags siembed .
-./flydigi-vader-5-pro-flasher pack-si layout.bin out.ufw
+./flydigi-vader-5-pro-flasher si pack layout.bin out.ufw
 ```
 
 The local build includes the files in `siassets/` needed for packing.
-Release builds omit them. The USB loader is only needed for device operations.
+Release builds omit them.

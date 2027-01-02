@@ -7,66 +7,120 @@ import (
 	"fmt"
 )
 
-// A custom SI image is the factory 3.6.0.5 container with another
-// application. The directory keeps the factory offsets and lengths, so a
-// shorter application is padded, and only the application bytes and the two
-// checksums over them differ. Nothing else about such an image was tested on
-// a controller, which is why only the developer commands take one.
+// A custom SI image is the factory 3.6.0.5 flash with another application.
+// The directory keeps the factory offsets and lengths, so a shorter
+// application is padded, and only the application bytes and the checksums
+// over them differ. The rest is taken from the flash of the chip itself, which
+// is why no factory file is needed to write one.
 const (
 	siCustomAppSize = 217948
 	siCustomCfg     = siDirSize + siCustomAppSize
 	siCustomArea    = siCustomCfg + siCfgSize
 )
 
-// PackSICustom puts an application that is not a factory one into the factory
-// 3.6.0.5 container. files holds the vendor components of that version.
-func PackSICustom(path string, files map[string][]byte) (*Image, error) {
-	app, err := readImageFile(path)
-	if err != nil {
-		return nil, err
-	}
+// siContainer3605 is the digest siContainerDigest gives for the factory
+// 3.6.0.5 flash.
+const siContainer3605 = "ebb4c35d715f97d616e58297f82c657749a904304361ea6f2d709889421de4fa"
 
-	return packSICustom(app, files)
-}
-
-func packSICustom(app []byte, files map[string][]byte) (*Image, error) {
-	if len(app) == 0 || len(app) > siCustomAppSize {
-		return nil, fmt.Errorf("a custom SI application has 1 to %d bytes, got %d", siCustomAppSize, len(app))
-	}
-
-	if siAppVersion(app) != 0 {
-		return nil, errors.New("this is a factory SI application; pack it without --custom")
-	}
-
-	prefix := fmt.Sprintf("%04x-", SI3605)
-
-	boot, cfg := files[prefix+"boot.bin"], files["cfg_tool.bin"]
-	if len(boot) != siBootSize || len(cfg) != siCfgSize || len(files["tail.bin"]) != 64 {
-		return nil, errors.New("missing or invalid components of SI 3.6.0.5")
-	}
-
-	padded := bytes.Repeat([]byte{0xff}, siCustomAppSize)
-	copy(padded, app)
-
-	b := buildUFW(ufwParts{
-		buildSIFlash(boot, padded, cfg), nil, files[prefix+"isd_config.ini"], files["ota.bin"],
-		files["script.ver"], files[prefix+"blimit.bin"], files["tail.bin"],
-	})
-
-	parts, err := parseUFW(b)
-	if err != nil {
-		return nil, fmt.Errorf("the packed custom SI failed verification: %w", err)
-	}
-
-	if err := checkSICustomArea(parts[0]); err != nil {
-		return nil, fmt.Errorf("the packed custom SI failed verification: %w", err)
-	}
-
-	return &Image{SI, b, crcMPEG2(parts[0]), sha256.Sum256(b), false}, nil
+// siStartup is bytes 16 to 21 and 24 to 39 of an SI application. The factory
+// applications and the builds of the SDK have them in common.
+var siStartup = []byte{
+	0xd8, 0xe8, 0x07, 0x00, 0xc0, 0xff,
+	0xe3, 0x01, 0xc1, 0xff, 0x00, 0x00, 0x80, 0x00, 0xc2, 0xff, 0x00, 0x00, 0x00, 0x00, 0xa2, 0xa2,
 }
 
 func siArea(flash []byte) []byte {
 	return UFWRegion(flash[siBootSize:SIFlashSize-16], 0x5f0f, 0)
+}
+
+// siApplicationByte tells whether the byte at offset i of the decoded area
+// depends on the application: the application itself, its checksum, the
+// checksum of the area and the checksums of the two directory entries that
+// hold them.
+func siApplicationByte(i int) bool {
+	return i < 4 || (i >= 32 && i < 36) || (i >= siDirSize && i < siCustomCfg)
+}
+
+// siContainerDigest is the SHA-256 of a flash image without the bytes that
+// depend on the application.
+func siContainerDigest(flash []byte) string {
+	a := siArea(flash)
+	for i := range a {
+		if siApplicationByte(i) {
+			a[i] = 0
+		}
+	}
+
+	h := sha256.New()
+	h.Write(flash[:siBootSize])
+	h.Write(a)
+	h.Write(flash[SIFlashSize-16:])
+
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// SIFactoryContainer tells whether flash, the first SIFlashSize bytes of the
+// chip, is factory 3.6.0.5 in everything but the application. The factory
+// image itself is one too.
+func SIFactoryContainer(flash []byte) bool {
+	return len(flash) == SIFlashSize && siContainerDigest(flash) == siContainer3605
+}
+
+// CheckSIApplication tells whether app can be written as a custom SI
+// application: it has the size and the first instructions of one. The code
+// itself cannot be checked, and an application that does not start leaves the
+// chip unreachable.
+func CheckSIApplication(app []byte) error {
+	if len(app) == 0 || len(app) > siCustomAppSize {
+		return fmt.Errorf("a custom SI application has 1 to %d bytes, got %d", siCustomAppSize, len(app))
+	}
+
+	// Every application built with the BR23 SDK starts with the same code,
+	// which sets up the stack before anything else.
+	if len(app) < 40 || !bytes.Equal(app[16:22], siStartup[:6]) || !bytes.Equal(app[24:40], siStartup[6:]) {
+		return errors.New("the file does not start like a BR23 application")
+	}
+
+	if siAppVersion(app) != 0 {
+		return errors.New("this is the application of a factory SI image; write the factory .ufw instead")
+	}
+
+	if img, err := Parse(app); err == nil {
+		return fmt.Errorf("this is an image for %s, not an SI application", img.Target)
+	}
+
+	return nil
+}
+
+// SICustomFlash returns flash with app as its application. flash has to be a
+// factory 3.6.0.5 container.
+func SICustomFlash(flash, app []byte) ([]byte, error) {
+	if err := CheckSIApplication(app); err != nil {
+		return nil, err
+	}
+
+	if !SIFactoryContainer(flash) {
+		return nil, errors.New("the flash is not factory SI 3.6.0.5 outside the application")
+	}
+
+	a := siArea(flash)
+	copy(a[siDirSize:siCustomCfg], bytes.Repeat([]byte{0xff}, siCustomAppSize))
+	copy(a[siDirSize:], app)
+
+	// The entry of the application, then the first entry, which covers it.
+	le.PutUint16(a[34:], UFWCRC(a[siDirSize:siCustomCfg]))
+	le.PutUint16(a[32:], UFWCRC(a[34:64]))
+	le.PutUint16(a[2:], UFWCRC(a[32:siCustomArea]))
+	le.PutUint16(a, UFWCRC(a[2:32]))
+
+	out := bytes.Clone(flash)
+	copy(out[siBootSize:], UFWRegion(a, 0x5f0f, 0))
+
+	if err := checkSICustomArea(out); err != nil || !SIFactoryContainer(out) {
+		return nil, fmt.Errorf("the custom SI flash failed verification: %v", err)
+	}
+
+	return out, nil
 }
 
 // checkSICustomArea verifies the checksums of the directory, the application
@@ -95,94 +149,4 @@ func checkSICustomArea(flash []byte) error {
 	}
 
 	return nil
-}
-
-// ReadSICustom reads a custom SI image and compares it with reference, the
-// factory 3.6.0.5 UFW. Everything but the application and the two checksums
-// over it has to be the factory's.
-func ReadSICustom(path string, reference *Image) (*Image, error) {
-	b, err := readImageFile(path)
-	if err != nil {
-		return nil, err
-	}
-
-	return parseSICustom(b, reference)
-}
-
-func parseSICustom(b []byte, reference *Image) (*Image, error) {
-	if reference == nil || reference.Target != SI || SIVersion(reference) != SI3605 {
-		return nil, errors.New("a custom SI image is checked against the factory SI 3.6.0.5 UFW")
-	}
-
-	ref, err := verifiedSIParts(reference)
-	if err != nil {
-		return nil, err
-	}
-
-	parts, err := parseUFW(b)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := 1; i < ufwEntries; i++ {
-		if !bytes.Equal(parts[i], ref[i]) {
-			return nil, fmt.Errorf("%s of the custom SI image differs from factory 3.6.0.5", ufwFiles[i].name)
-		}
-	}
-
-	flash, stock := parts[0], ref[0]
-	if err := checkSICustomArea(flash); err != nil {
-		return nil, err
-	}
-
-	if !bytes.Equal(flash[:siBootSize], stock[:siBootSize]) ||
-		!bytes.Equal(flash[SIFlashSize-16:], stock[SIFlashSize-16:]) {
-		return nil, errors.New("the boot code or the end of the custom SI image differs from factory 3.6.0.5")
-	}
-
-	a, r := siArea(flash), siArea(stock)
-	for i := range a {
-		// The checksums of the area and of the application.
-		if a[i] == r[i] || i < 4 || (i >= 32 && i < 36) || (i >= siDirSize && i < siCustomCfg) {
-			continue
-		}
-
-		return nil, fmt.Errorf(
-			"the custom SI image differs from factory 3.6.0.5 outside the application, at flash offset %#x",
-			siBootSize+i,
-		)
-	}
-
-	if bytes.Equal(a, r) {
-		return nil, errors.New("this is the factory SI 3.6.0.5 image, not a custom one")
-	}
-
-	return &Image{SI, b, crcMPEG2(flash), sha256.Sum256(b), false}, nil
-}
-
-// SICustomPayload is SIPayload for a custom image: the factory payload with
-// the application area of img. img comes from ReadSICustom with the same
-// reference.
-func SICustomPayload(img, reference *Image) ([]byte, error) {
-	if img == nil || sha256.Sum256(img.Data) != img.Digest {
-		return nil, errors.New("not a checked custom SI image")
-	}
-
-	if _, err := parseSICustom(img.Data, reference); err != nil {
-		return nil, err
-	}
-
-	payload, err := SIPayload(reference)
-	if err != nil {
-		return nil, err
-	}
-
-	parts, err := parseUFW(img.Data)
-	if err != nil {
-		return nil, err
-	}
-
-	copy(payload[siBootSize:SIFlashSize-16], parts[0][siBootSize:SIFlashSize-16])
-
-	return payload, nil
 }

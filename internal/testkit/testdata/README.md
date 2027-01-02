@@ -12,7 +12,6 @@ are not part of release builds.
 | `main_chip_V7154.bin` | Main 7.1.5.4 | Space Station 5.1.0.12, `app/firmware/bin/controller/f5/4.0/` |
 | `si_chip_V3518.ufw` | SI 3.5.1.8 | Space Station 5.1.0.12, `app/firmware/bin/controller/f5/4.0/` |
 | `si_chip_V3605.ufw` | SI 3.6.0.5 | Space Station 5.1.0.12, `app/firmware/bin/controller/f5/5.0/` |
-| `br23loader.bin` | BR23 USB loader | [jl-uboot-tool](https://github.com/kagaimiq/jl-uboot-tool/tree/main/data/loaderblobs/usb) |
 
 `SHA256SUMS` lists their digests. The tests also check each file against the
 digest or checksum pinned in the code.
