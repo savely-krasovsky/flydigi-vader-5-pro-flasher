@@ -28,7 +28,10 @@ Targets:
   rf      radio processor of the controller, connected with a data cable
   dongle  USB receiver, connected alone with the controller paired
   si      companion JieLi processor of the controller, connected with a data cable
-          (Linux and Windows, administrator terminal)`
+          (Linux and Windows, administrator terminal)
+
+The image tells which chip it is for. A target in front of it is optional and
+only checked against the image.`
 
 type options struct {
 	cmd    string
@@ -86,7 +89,7 @@ func siCommands(execute func(context.Context, options) error) []*cli.Command {
 		},
 		{
 			Name:      "verify-written",
-			Usage:     "after an interrupted flash si: compare the flash with the image and the backup, without writing or restarting",
+			Usage:     "after an interrupted SI write: compare the flash with the image and the backup, without writing or restarting",
 			ArgsUsage: "IMAGE BACKUP",
 			Action: func(ctx context.Context, c *cli.Command) error {
 				if c.NArg() != 2 || c.Args().Get(0) == "" || c.Args().Get(1) == "" {
@@ -143,7 +146,7 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 			{
 				Name:      "verify",
 				Usage:     "check an image offline",
-				ArgsUsage: "[main|rf|dongle|si] IMAGE",
+				ArgsUsage: "IMAGE",
 				Action: func(ctx context.Context, c *cli.Command) error {
 					o := options{cmd: "verify"}
 					if err := o.setImage(c.Args().Slice()); err != nil {
@@ -156,7 +159,7 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 			{
 				Name:      "flash",
 				Usage:     "write an image to the connected device",
-				ArgsUsage: "[main|rf|dongle|si] IMAGE",
+				ArgsUsage: "IMAGE",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "dry-run", Usage: "check the image and the device, write nothing"},
 					&cli.StringFlag{Name: "backup", Usage: "file for the SI flash as it was (si only; default si-backup-DATE-TIME.bin)"},
@@ -167,8 +170,8 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 						return err
 					}
 
-					if o.output != "" && o.target != firmware.SI {
-						return errors.New("--backup belongs to `flash si`")
+					if o.output != "" && o.target != "" && o.target != firmware.SI {
+						return errors.New("--backup is for an SI image")
 					}
 
 					return execute(ctx, o)
@@ -235,8 +238,8 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 	}
 }
 
-// setImage takes an optional target and the image path. Without a target it
-// is detected from the image.
+// setImage takes the image path, optionally after the target the user expects
+// it to be for.
 func (o *options) setImage(args []string) error {
 	targets := []string{string(firmware.Main), string(firmware.RF), string(firmware.Dongle), string(firmware.SI)}
 
@@ -265,7 +268,7 @@ func inspect(ctx context.Context) error {
 
 	if port, portErr := si.LoaderPort(); portErr == nil {
 		return fmt.Errorf(
-			"no controller answers, but its SI chip is in loader mode at %s; run `si restart` to start its firmware, or `flash si IMAGE` to write it",
+			"no controller answers, but its SI chip is in loader mode at %s; run `si restart` to start its firmware, or `flash IMAGE` to write it",
 			port,
 		)
 	}
@@ -306,14 +309,21 @@ func executeSI(ctx context.Context, o options) error {
 	return fmt.Errorf("unknown command %q", o.cmd)
 }
 
-// readImage reads the image of a command and prints what it is. An SI image
-// may be a custom application, which only the SI code can tell from garbage.
+// readImage reads the image of a command and prints what it is. The image
+// tells which chip it is for; a target, if one was given, has to agree.
 func readImage(o options) (*firmware.Image, error) {
 	img, err := firmware.Read(o.path)
 
 	note := ""
-	if o.target == firmware.SI || (err == nil && img.Target == firmware.SI) {
-		img, note, err = si.CheckImage(o.path)
+
+	if err != nil || img.Target == firmware.SI {
+		// What is no image of another chip may be an SI application.
+		siImg, siNote, siErr := si.CheckImage(o.path)
+		if siErr == nil {
+			img, note, err = siImg, siNote, nil
+		} else if err == nil || o.target == firmware.SI {
+			err = siErr
+		}
 	}
 
 	if err != nil {
@@ -354,6 +364,10 @@ func execute(ctx context.Context, o options) error {
 	img, err := readImage(o)
 	if err != nil || o.cmd == "verify" {
 		return err
+	}
+
+	if o.output != "" && img.Target != firmware.SI {
+		return errors.New("--backup is for an SI image")
 	}
 
 	if img.Target == firmware.SI && !o.dry {

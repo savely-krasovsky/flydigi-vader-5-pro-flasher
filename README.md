@@ -52,8 +52,8 @@ and update the controller with Flydigi's own software first.
 finished:
 
 ```powershell
-.\flydigi-vader-5-pro-flasher.exe flash rf F5-RF.bin
-.\flydigi-vader-5-pro-flasher.exe flash main F5-Main.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-RF.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-Main.bin
 ```
 
 Each command asks you to type a phrase such as `FLASH main 1a2b3c4d`. Nothing is
@@ -63,7 +63,7 @@ written before that. **Do not touch the cable until the command has finished.**
 controller and wait until it connects. Then run:
 
 ```powershell
-.\flydigi-vader-5-pro-flasher.exe flash dongle F5-Dongle.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-Dongle.bin
 ```
 
 Done. The custom firmware reports the factory version numbers, so the versions
@@ -114,16 +114,17 @@ go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
 | Command | What it does |
 | --- | --- |
 | `inspect` | Shows the connected device and its versions |
-| `verify [TARGET] IMAGE` | Checks an image without a device |
-| `flash --dry-run [TARGET] IMAGE` | Checks the image and the device, writes nothing |
-| `flash [TARGET] IMAGE` | Writes the image |
+| `verify IMAGE` | Checks an image without a device |
+| `flash --dry-run IMAGE` | Checks the image and the device, writes nothing |
+| `flash IMAGE` | Writes the image |
 | `backup si [FILE]` | Saves the whole flash of the SI chip |
 | `dump [--start ADDR] [--size BYTES] FILE` | Saves a part of the Main flash, by default the boot code |
 
-`TARGET` is `main`, `rf`, `dongle` or `si`. It can be left out, because the image
-tells which chip it is for; only a custom SI application needs `si`. `--help` lists
-the options and the `si` commands for developers. `verify` cannot tell whether an
-image will boot, so use only images that you trust.
+The image tells which chip it is for, so no command names it. To have that checked,
+put `main`, `rf`, `dongle` or `si` in front of the file: `flash main F5-Main.bin`
+refuses an image for another chip. `--help` lists the options and the `si` commands
+for developers. `verify` cannot tell whether an image will boot, so use only images
+that you trust.
 
 ## The SI chip
 
@@ -132,7 +133,7 @@ administrator terminal writes it, a custom application or a factory file alike,
 and saves its flash first:
 
 ```powershell
-.\flydigi-vader-5-pro-flasher.exe flash si F5-SI.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-SI.bin
 ```
 
 Read [SI updates](docs/si.md) before you try: an SI image that does not start

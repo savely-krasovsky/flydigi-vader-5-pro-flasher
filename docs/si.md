@@ -43,14 +43,14 @@ in Vader5 Control 2.2.2.
 ## Write an image
 
 ```sh
-flydigi-vader-5-pro-flasher flash si F5-SI.bin
+flydigi-vader-5-pro-flasher flash F5-SI.bin
 ```
 
 The same command writes a factory file, which is also the way back from a custom
 application:
 
 ```sh
-flydigi-vader-5-pro-flasher flash si si_chip_V3605.ufw
+flydigi-vader-5-pro-flasher flash si_chip_V3605.ufw
 ```
 
 1. The image and the controller are checked, and you type the phrase. Nothing has
@@ -62,7 +62,7 @@ flydigi-vader-5-pro-flasher flash si si_chip_V3605.ufw
    is compared, including the part that must not change.
 4. The firmware of the chip is started and the controller is awaited for a minute.
 
-`flash --dry-run si FILE` does only the checks of step 1, and `verify si FILE`
+`flash --dry-run FILE` does only the checks of step 1, and `verify FILE`
 checks the file without a controller.
 
 A flash that already holds the image is left alone. The backup is saved either
@@ -83,11 +83,11 @@ The folder must support hard links, as NTFS does.
 | What you see | What to do |
 | --- | --- |
 | `SI needs an elevated process` | Open the terminal as administrator and run the command again |
-| `SI access was tested with RF 1.0.4.8` | Update the radio first: `flash rf` |
+| `SI access was tested with RF 1.0.4.8` | Update the radio first: `flash` with the radio image |
 | `did not enter loader mode` | Nothing was written. The controller restarts by itself within two minutes. Run `inspect`, then try again |
 | `the controller did not come back within a minute`, the light strip blinks yellow, or `inspect` says `got mode 1` | Move the mode switch on the back to another position and back, then run `inspect` |
 | `the SI chip is still in loader mode` | Nothing was written. Run the same command again, or `si restart` to start the firmware as it is |
-| `no controller answers, but its SI chip is in loader mode` | The same: run `flash si FILE` again or `si restart` |
+| `no controller answers, but its SI chip is in loader mode` | The same: run `flash FILE` again or `si restart` |
 | `the flash holds ... which ... does not replace` | Nothing was written and the controller is back. Write factory 3.6.0.5 first |
 | `the flash may be partly written` or `could not be verified` | Keep the cable connected and do not retry. Save the message and the backup, and [open an issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
 

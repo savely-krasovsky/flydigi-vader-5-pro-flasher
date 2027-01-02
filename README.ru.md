@@ -53,8 +53,8 @@
 **5. Прошейте геймпад**, начиная с радио. Дождитесь завершения каждой команды:
 
 ```powershell
-.\flydigi-vader-5-pro-flasher.exe flash rf F5-RF.bin
-.\flydigi-vader-5-pro-flasher.exe flash main F5-Main.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-RF.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-Main.bin
 ```
 
 Каждая команда попросит ввести фразу вида `FLASH main 1a2b3c4d`. До этого ничего не
@@ -64,7 +64,7 @@
 подождите, пока он подключится. Затем выполните:
 
 ```powershell
-.\flydigi-vader-5-pro-flasher.exe flash dongle F5-Dongle.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-Dongle.bin
 ```
 
 Готово. Кастомная прошивка показывает заводские номера версий, поэтому версии могут
@@ -117,17 +117,18 @@ go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
 | Команда | Что делает |
 | --- | --- |
 | `inspect` | Показывает подключённое устройство и его версии |
-| `verify [TARGET] IMAGE` | Проверяет образ без устройства |
-| `flash --dry-run [TARGET] IMAGE` | Проверяет образ и устройство, ничего не записывает |
-| `flash [TARGET] IMAGE` | Записывает образ |
+| `verify IMAGE` | Проверяет образ без устройства |
+| `flash --dry-run IMAGE` | Проверяет образ и устройство, ничего не записывает |
+| `flash IMAGE` | Записывает образ |
 | `backup si [FILE]` | Сохраняет всю флеш-память чипа SI |
 | `dump [--start ADDR] [--size BYTES] FILE` | Сохраняет часть флеш-памяти Main, по умолчанию загрузочный код |
 
-`TARGET` – это `main`, `rf`, `dongle` или `si`, `IMAGE` – файл прошивки. `TARGET`
-можно не писать: по образу видно, для какого он чипа. `si` нужен только для
-кастомного приложения SI. Параметры и команды `si` для разработчиков показывает
-`--help`. `verify` не может определить, запустится ли образ, поэтому используйте
-только те образы, которым доверяете.
+`IMAGE` – файл прошивки. По нему видно, для какого он чипа, поэтому чип в командах
+не называют. Чтобы программа это сверила, напишите перед файлом `main`, `rf`,
+`dongle` или `si`: `flash main F5-Main.bin` откажется от образа для другого чипа.
+Параметры и команды `si` для разработчиков показывает `--help`. `verify` не может
+определить, запустится ли образ, поэтому используйте только те образы, которым
+доверяете.
 
 ## Чип SI
 
@@ -136,7 +137,7 @@ SI – вспомогательный чип, он управляет плато
 записью она сохраняет его флеш-память:
 
 ```powershell
-.\flydigi-vader-5-pro-flasher.exe flash si F5-SI.bin
+.\flydigi-vader-5-pro-flasher.exe flash F5-SI.bin
 ```
 
 Сначала прочитайте [Обновление SI](docs/si.ru.md): образ SI, который не запускается,

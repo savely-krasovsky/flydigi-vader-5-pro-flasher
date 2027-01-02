@@ -43,14 +43,14 @@ Vader5 Control 2.2.2.
 ## Запись образа
 
 ```sh
-flydigi-vader-5-pro-flasher flash si F5-SI.bin
+flydigi-vader-5-pro-flasher flash F5-SI.bin
 ```
 
 Та же команда записывает заводской файл, и так же можно вернуться с кастомного
 приложения:
 
 ```sh
-flydigi-vader-5-pro-flasher flash si si_chip_V3605.ufw
+flydigi-vader-5-pro-flasher flash si_chip_V3605.ufw
 ```
 
 1. Проверяются образ и геймпад, вы вводите фразу. До этого ничего не происходит.
@@ -61,7 +61,7 @@ flydigi-vader-5-pro-flasher flash si si_chip_V3605.ufw
    сравнивается вся флеш-память, включая часть, которая не должна измениться.
 4. Прошивка чипа запускается, программа до минуты ждёт геймпад.
 
-`flash --dry-run si FILE` делает только проверки из шага 1, а `verify si FILE`
+`flash --dry-run FILE` делает только проверки из шага 1, а `verify FILE`
 проверяет файл без геймпада.
 
 Если во флеш-памяти уже этот образ, она остаётся как есть. Резервная копия
@@ -83,11 +83,11 @@ NTFS.
 | Что вы видите | Что делать |
 | --- | --- |
 | `SI needs an elevated process` | Откройте терминал от имени администратора и повторите команду |
-| `SI access was tested with RF 1.0.4.8` | Сначала обновите радио: `flash rf` |
+| `SI access was tested with RF 1.0.4.8` | Сначала обновите радио: `flash` с образом радио |
 | `did not enter loader mode` | Ничего не записано. Геймпад сам перезапустится в течение двух минут. Выполните `inspect` и попробуйте ещё раз |
 | `the controller did not come back within a minute`, световая полоса мигает жёлтым или `inspect` отвечает `got mode 1` | Передвиньте переключатель режима на задней стороне в другое положение и обратно, затем выполните `inspect` |
 | `the SI chip is still in loader mode` | Ничего не записано. Повторите ту же команду или выполните `si restart`, чтобы запустить прошивку как есть |
-| `no controller answers, but its SI chip is in loader mode` | То же самое: повторите `flash si FILE` или выполните `si restart` |
+| `no controller answers, but its SI chip is in loader mode` | То же самое: повторите `flash FILE` или выполните `si restart` |
 | `the flash holds ... which ... does not replace` | Ничего не записано, геймпад вернулся. Сначала запишите заводскую 3.6.0.5 |
 | `the flash may be partly written` или `could not be verified` | Не отключайте кабель и не повторяйте запись. Сохраните сообщение и резервную копию и [создайте issue](https://github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/issues) |
 

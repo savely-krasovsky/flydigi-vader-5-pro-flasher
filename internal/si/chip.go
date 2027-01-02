@@ -49,7 +49,7 @@ func CheckController(at device.Attachment, id device.Identity) error {
 		return errors.New("SI needs the controller on a cable, without the receiver")
 	case id.Version != rfVersion:
 		return fmt.Errorf(
-			"SI access was tested with RF 1.0.4.8, and this controller has RF %s; update it first with `flash rf`",
+			"SI access was tested with RF 1.0.4.8, and this controller has RF %s; update the radio first with `flash`",
 			firmware.FormatVersion(id.Version),
 		)
 	case id.Main != mainLegacy && id.Main != mainCurrent:

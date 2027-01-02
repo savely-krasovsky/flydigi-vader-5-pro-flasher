@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -72,6 +73,7 @@ func TestCommandLine(t *testing.T) {
 		{[]string{"flash", "si", "si.bin"}, options{cmd: "flash", target: firmware.SI, path: "si.bin"}},
 		{[]string{"flash", "si", "a.ufw", "--dry-run"}, options{cmd: "flash", target: firmware.SI, path: "a.ufw", dry: true}},
 		{[]string{"flash", "--backup", "dump.bin", "si", "new.ufw"}, options{cmd: "flash", target: firmware.SI, path: "new.ufw", output: "dump.bin"}},
+		{[]string{"flash", "--backup", "dump.bin", "si.bin"}, options{cmd: "flash", path: "si.bin", output: "dump.bin"}},
 		{[]string{"backup", "si"}, options{cmd: "backup", target: firmware.SI}},
 		{[]string{"backup", "si", "dump.bin"}, options{cmd: "backup", target: firmware.SI, output: "dump.bin"}},
 		{[]string{"si", "restart"}, options{cmd: "si restart"}},
@@ -102,6 +104,11 @@ func TestReadImage(t *testing.T) {
 
 	main, ufw := testkit.Stock(t, "main_chip_V7228.bin"), testkit.Stock(t, "si_chip_V3605.ufw")
 
+	readme := filepath.Join(t.TempDir(), "readme.txt")
+	if err := os.WriteFile(readme, bytes.Repeat([]byte("text "), 1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, tc := range []struct {
 		target firmware.Target
 		path   string
@@ -109,8 +116,7 @@ func TestReadImage(t *testing.T) {
 	}{
 		{"", main, firmware.Main}, {firmware.Main, main, firmware.Main},
 		{"", ufw, firmware.SI}, {firmware.SI, ufw, firmware.SI}, {firmware.SI, app, firmware.SI},
-		// Without a target a file that is no known image is not an SI application.
-		{"", app, ""}, {firmware.RF, main, ""}, {firmware.SI, main, ""}, {firmware.Main, ufw, ""}, {firmware.Main, app, ""},
+		{"", app, firmware.SI}, {"", readme, ""}, {firmware.SI, readme, ""}, {firmware.RF, main, ""}, {firmware.SI, main, ""}, {firmware.Main, ufw, ""}, {firmware.Main, app, ""},
 	} {
 		img, err := readImage(options{cmd: "verify", target: tc.target, path: tc.path})
 		if (err == nil) != (tc.want != "") || (err == nil && img.Target != tc.want) {
