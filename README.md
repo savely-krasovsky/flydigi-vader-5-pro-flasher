@@ -29,7 +29,7 @@ and unpack it into a new folder.
 | --- | --- | --- |
 | `rf`, controller radio | [F5-RF.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-RF.bin) | [1.0.4.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_8208_V1048_1130.bin) |
 | `main`, controller itself | [F5-Main.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Main.bin) | [7.2.2.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_MH2113_Refactor_V7228_1130.bin) |
-| `si`, display chip, optional | [F5-SI.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-SI.bin) | 3.6.0.5, from [Space Station](docs/si.md#you-need) |
+| `si`, companion chip of the controller | [F5-SI.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-SI.bin) | 3.6.0.5, from [Space Station](docs/si.md#you-need) |
 | `dongle`, USB receiver | [F5-Dongle.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Dongle.bin) | [0.4.8.5](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_Dongle_V0485_1130.bin) |
 
 The custom one comes from
@@ -62,7 +62,14 @@ written before that. **Do not touch the cable until the command has finished.** 
 last line starts with `Done:` when the image is installed, with `Nothing written:`
 when there was nothing to do, and with `Error:` otherwise.
 
-**6. Flash the receiver.** Unplug the cable, plug in the receiver, turn on the
+**6. Flash the SI chip.** It needs a terminal opened as administrator and more
+care than the other chips: read [The SI chip](#the-si-chip) below first. Then run:
+
+```powershell
+.\flydigi-vader-5-pro-flasher.exe flash F5-SI.bin
+```
+
+**7. Flash the receiver.** Unplug the cable, plug in the receiver, turn on the
 controller and wait until it connects. Then run:
 
 ```powershell
@@ -71,9 +78,6 @@ controller and wait until it connects. Then run:
 
 Done. The custom firmware reports the factory version numbers, so the versions
 may look the same as before.
-
-**7. Optional: flash the SI chip**, which drives the display. This step needs more
-care than the others, see [The SI chip](#the-si-chip) below.
 
 To go back, do the same with the factory files.
 
@@ -134,7 +138,8 @@ that you trust.
 
 ## The SI chip
 
-SI is the companion chip that drives the display board. The custom firmware has
+SI is the companion chip of the controller: it runs Bluetooth and the Switch
+mode and sits on the display board. The custom firmware has
 an image for it too, `F5-SI.bin`. It goes over factory SI 3.6.0.5, which `inspect`
 shows; an older SI is updated with the factory `si_chip_V3605.ufw` first.
 

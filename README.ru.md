@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | `rf`, радио геймпада | [F5-RF.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-RF.bin) | [1.0.4.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_8208_V1048_1130.bin) |
 | `main`, сам геймпад | [F5-Main.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Main.bin) | [7.2.2.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_MH2113_Refactor_V7228_1130.bin) |
-| `si`, чип дисплея, по желанию | [F5-SI.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-SI.bin) | 3.6.0.5, из [Space Station](docs/si.ru.md#что-понадобится) |
+| `si`, вспомогательный чип геймпада | [F5-SI.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-SI.bin) | 3.6.0.5, из [Space Station](docs/si.ru.md#что-понадобится) |
 | `dongle`, USB-приёмник | [F5-Dongle.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Dongle.bin) | [0.4.8.5](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_Dongle_V0485_1130.bin) |
 
 Кастомная прошивка берётся из
@@ -63,7 +63,15 @@
 `Done:`, если образ установлен, с `Nothing written:`, если делать было нечего, и с
 `Error:` во всех остальных случаях.
 
-**6. Прошейте приёмник.** Отключите кабель, вставьте приёмник, включите геймпад и
+**6. Прошейте чип SI.** Для него нужен терминал, открытый от имени администратора,
+и больше внимания, чем для остальных чипов: сначала прочитайте [Чип SI](#чип-si)
+ниже. Затем выполните:
+
+```powershell
+.\flydigi-vader-5-pro-flasher.exe flash F5-SI.bin
+```
+
+**7. Прошейте приёмник.** Отключите кабель, вставьте приёмник, включите геймпад и
 подождите, пока он подключится. Затем выполните:
 
 ```powershell
@@ -72,9 +80,6 @@
 
 Готово. Кастомная прошивка показывает заводские номера версий, поэтому версии могут
 выглядеть так же, как раньше.
-
-**7. По желанию: прошейте чип SI**, он управляет дисплеем. Этот шаг требует больше
-внимания, чем остальные, см. [Чип SI](#чип-si) ниже.
 
 Чтобы вернуться назад, проделайте то же самое с заводскими файлами.
 
@@ -138,7 +143,8 @@ go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
 
 ## Чип SI
 
-SI – вспомогательный чип, он управляет платой с дисплеем. В кастомной прошивке для
+SI – вспомогательный чип геймпада: на нём работают Bluetooth и режим Switch, и он
+стоит на плате с дисплеем. В кастомной прошивке для
 него тоже есть образ, `F5-SI.bin`. Он записывается поверх заводского SI 3.6.0.5, версию
 показывает `inspect`; более старый SI сначала обновите заводским `si_chip_V3605.ufw`.
 

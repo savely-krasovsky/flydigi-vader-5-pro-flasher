@@ -2,7 +2,8 @@
 
 **English** | [Русский](si.ru.md)
 
-SI is the companion JieLi chip of the controller: it drives the display board.
+SI is the companion JieLi chip of the controller: it runs Bluetooth and the Switch
+mode and sits on the display board.
 Its update is experimental and works on Windows and Linux only. Flydigi's own
 software can update it too.
 
