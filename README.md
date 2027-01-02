@@ -29,6 +29,7 @@ and unpack it into a new folder.
 | --- | --- | --- |
 | `rf`, controller radio | [F5-RF.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-RF.bin) | [1.0.4.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_8208_V1048_1130.bin) |
 | `main`, controller itself | [F5-Main.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Main.bin) | [7.2.2.8](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_MH2113_Refactor_V7228_1130.bin) |
+| `si`, display chip, optional | [F5-SI.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-SI.bin) | 3.6.0.5, from [Space Station](docs/si.md#you-need) |
 | `dongle`, USB receiver | [F5-Dongle.bin](https://github.com/savely-krasovsky/flydigi-vader-5-pro-fw/releases/latest/download/F5-Dongle.bin) | [0.4.8.5](https://api-web.cdn.flydigi.com/devicefirmwares/2026/12/02/OTA_F5_Dongle_V0485_1130.bin) |
 
 The custom one comes from
@@ -70,6 +71,9 @@ controller and wait until it connects. Then run:
 
 Done. The custom firmware reports the factory version numbers, so the versions
 may look the same as before.
+
+**7. Optional: flash the SI chip**, which drives the display. This step needs more
+care than the others, see [The SI chip](#the-si-chip) below.
 
 To go back, do the same with the factory files.
 
@@ -130,13 +134,20 @@ that you trust.
 
 ## The SI chip
 
-SI is the companion chip that drives the display board. One command in an
-administrator terminal writes it, a custom application or a factory file alike,
-and saves its flash first:
+SI is the companion chip that drives the display board. The custom firmware has
+an image for it too, `F5-SI.bin`. It goes over factory SI 3.6.0.5, which `inspect`
+shows; an older SI is updated with the factory `si_chip_V3605.ufw` first.
+
+Connect the controller with the cable, without the receiver, open the terminal
+**as administrator** and run:
 
 ```powershell
 .\flydigi-vader-5-pro-flasher.exe flash F5-SI.bin
 ```
+
+The command saves the flash of the chip to `si-backup-DATE-TIME.bin` before it
+writes. The same command with `si_chip_V3605.ufw` goes back to the factory
+firmware.
 
 Read [SI updates](docs/si.md) before you try: an SI image that does not start
 cannot be replaced over USB.
