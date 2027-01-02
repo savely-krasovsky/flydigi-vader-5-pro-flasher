@@ -56,17 +56,23 @@ resets that port once.
 - Receiver 0.4.6.7 adds its version to the information reply without correcting the
   checksum. That one difference is accepted.
 
-## Main flash dumps
+## Main backup
 
 ```sh
-flydigi-vader-5-pro-flasher dump boot.bin
-flydigi-vader-5-pro-flasher dump --start 0x080e0000 --size 0x20000 settings.bin
+flydigi-vader-5-pro-flasher backup main
 ```
 
-Without options `dump` saves the boot code and both activation records
-(`0x08000000`-`0x08004fff`), which no update file contains. You would need them to
-repair the controller with a debug probe.
+This saves the boot code and both activation records (`0x08000000`-`0x08004fff`)
+to `main-boot-DATE-TIME.bin`; `backup main FILE` names the file. No update file
+contains them, and you would need them to repair the controller with a debug probe.
+Nothing is written or erased, and an existing file is not overwritten. The
+controller restarts afterwards.
 
-Any range inside the 1 MiB of flash works, but what takes longer than two minutes
-has to be read in parts. Nothing is written or erased, and an existing file is not
-overwritten. The controller restarts afterwards. Dumps were tested on Windows only.
+Developers can read any other range inside the 1 MiB of flash:
+
+```sh
+flydigi-vader-5-pro-flasher main dump --start 0x080e0000 --size 0x20000 settings.bin
+```
+
+What takes longer than two minutes has to be read in parts. Reading the Main
+flash was tested on Windows only.

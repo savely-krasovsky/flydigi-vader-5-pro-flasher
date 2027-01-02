@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
@@ -101,6 +102,23 @@ func Flash(ctx context.Context, img *firmware.Image, o Options) error {
 
 		return u.run(ctx, img, !o.DryRun)
 	})
+}
+
+// Backup saves what no image file holds and only the chip itself can give
+// back: the boot code of Main with its activation records, or the whole flash
+// of the SI chip. It writes nothing to the device. An empty path picks a name.
+func Backup(ctx context.Context, chip firmware.Target, path string) error {
+	if chip == firmware.SI {
+		return si.Backup(ctx, path)
+	}
+
+	if path == "" {
+		path = "main-boot-" + time.Now().Format("20060102-150405") + ".bin"
+	}
+
+	fmt.Fprintf(out.Stdout, "Backup file: %s\n", path)
+
+	return Dump(ctx, DumpOptions{Path: path, Start: mainloader.FlashBase, Size: mainloader.BootSize})
 }
 
 // Dump saves a part of the Main flash of the connected controller.

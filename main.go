@@ -36,7 +36,7 @@ type options struct {
 	cmd    string
 	target firmware.Target
 	path   string
-	// output is the backup of an SI flash, a dump or a packed file.
+	// output is the new file of a backup, a dump or a pack.
 	output string
 	// source is the backup verify-written compares with, or the template of pack.
 	source string
@@ -178,63 +178,80 @@ func newCommand(execute func(context.Context, options) error) *cli.Command {
 			},
 			{
 				Name:      "backup",
-				Usage:     "save the whole flash of the SI chip, without writing to it",
-				ArgsUsage: "si [FILE]",
+				Usage:     "save what no image file holds: the Main boot code, or the whole flash of the SI chip",
+				ArgsUsage: "main|si [FILE]",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.NArg() < 1 || c.NArg() > 2 || c.Args().First() != "si" {
-						return errors.New("backup takes `si` and an optional new file; for the Main flash see dump")
+					chip := firmware.Target(c.Args().First())
+					if c.NArg() < 1 || c.NArg() > 2 || (chip != firmware.Main && chip != firmware.SI) {
+						return errors.New("backup takes `main` or `si` and an optional new file")
 					}
 
-					return execute(ctx, options{cmd: "backup", target: firmware.SI, output: c.Args().Get(1)})
+					return execute(ctx, options{cmd: "backup", target: chip, output: c.Args().Get(1)})
 				},
 			},
 			{
-				Name:      "dump",
-				Usage:     "save a part of the Main flash to a file, by default the boot code",
-				ArgsUsage: "FILE.bin",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "start", Value: fmt.Sprintf("%#x", mainloader.FlashBase), Usage: "first address"},
-					&cli.StringFlag{Name: "size", Value: fmt.Sprintf("%#x", mainloader.BootSize), Usage: "number of bytes"},
-				},
-				Action: func(ctx context.Context, c *cli.Command) error {
-					o := options{cmd: "dump", path: c.Args().First()}
-					if c.NArg() != 1 || o.path == "" {
-						return errors.New("dump needs one output file")
-					}
-
-					for _, f := range []struct {
-						name string
-						to   *uint32
-					}{{"start", &o.start}, {"size", &o.size}} {
-						n, err := strconv.ParseUint(c.String(f.name), 0, 32)
-						if err != nil {
-							return fmt.Errorf("--%s: %w", f.name, err)
-						}
-
-						*f.to = uint32(n)
-					}
-
-					if err := mainloader.CheckRange(o.start, o.size); err != nil {
-						return err
-					}
-
-					return execute(ctx, o)
-				},
+				Name:     "main",
+				Usage:    "developer commands for the Main chip",
+				Commands: mainCommands(execute),
+				Action:   unknownIn("main"),
 			},
 			{
 				Name:     "si",
 				Usage:    "developer commands for an SI chip in loader mode",
 				Commands: siCommands(execute),
-				Action: func(_ context.Context, c *cli.Command) error {
-					if c.Args().Present() {
-						return fmt.Errorf("unknown command %q, see flydigi-vader-5-pro-flasher si --help", c.Args().First())
-					}
-
-					return cli.ShowSubcommandHelp(c)
-				},
+				Action:   unknownIn("si"),
 			},
 		},
 	}
+}
+
+// unknownIn is the action of a group of commands that was given no command
+// of its own.
+func unknownIn(group string) cli.ActionFunc {
+	return func(_ context.Context, c *cli.Command) error {
+		if c.Args().Present() {
+			return fmt.Errorf("unknown command %q, see flydigi-vader-5-pro-flasher %s --help", c.Args().First(), group)
+		}
+
+		return cli.ShowSubcommandHelp(c)
+	}
+}
+
+// mainCommands are the developer commands for the Main chip.
+func mainCommands(execute func(context.Context, options) error) []*cli.Command {
+	return []*cli.Command{{
+		Name:      "dump",
+		Usage:     "save any part of the Main flash to a file",
+		ArgsUsage: "FILE",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "start", Required: true, Usage: "first address"},
+			&cli.StringFlag{Name: "size", Required: true, Usage: "number of bytes"},
+		},
+		Action: func(ctx context.Context, c *cli.Command) error {
+			o := options{cmd: "main dump", output: c.Args().First()}
+			if c.NArg() != 1 || o.output == "" {
+				return errors.New("main dump needs one output file")
+			}
+
+			for _, f := range []struct {
+				name string
+				to   *uint32
+			}{{"start", &o.start}, {"size", &o.size}} {
+				n, err := strconv.ParseUint(c.String(f.name), 0, 32)
+				if err != nil {
+					return fmt.Errorf("--%s: %w", f.name, err)
+				}
+
+				*f.to = uint32(n)
+			}
+
+			if err := mainloader.CheckRange(o.start, o.size); err != nil {
+				return err
+			}
+
+			return execute(ctx, o)
+		},
+	}}
 }
 
 // setImage takes the image path, optionally after the target the user expects
@@ -275,9 +292,9 @@ func execute(ctx context.Context, o options) error {
 
 		return nil
 	case "backup":
-		return si.Backup(ctx, o.output)
-	case "dump":
-		return update.Dump(ctx, update.DumpOptions{Path: o.path, Start: o.start, Size: o.size})
+		return update.Backup(ctx, o.target, o.output)
+	case "main dump":
+		return update.Dump(ctx, update.DumpOptions{Path: o.output, Start: o.start, Size: o.size})
 	case "si restart":
 		return si.Restart(ctx)
 	case "si loader-info":

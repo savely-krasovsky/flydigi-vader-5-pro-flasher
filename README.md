@@ -119,12 +119,12 @@ go install github.com/savely-krasovsky/flydigi-vader-5-pro-flasher@latest
 | `verify IMAGE` | Checks an image without a device |
 | `flash --dry-run IMAGE` | Checks the image and the device, writes nothing |
 | `flash IMAGE` | Writes the image |
+| `backup main [FILE]` | Saves the boot code of Main, which no image file holds |
 | `backup si [FILE]` | Saves the whole flash of the SI chip |
-| `dump [--start ADDR] [--size BYTES] FILE` | Saves a part of the Main flash, by default the boot code |
 
 The image tells which chip it is for, so no command names it. To have that checked,
 put `main`, `rf`, `dongle` or `si` in front of the file: `flash main F5-Main.bin`
-refuses an image for another chip. `--help` lists the options and the `si` commands
+refuses an image for another chip. `--help` lists the options and the `main` and `si` commands
 for developers. `verify` cannot tell whether an image will boot, so use only images
 that you trust.
 
@@ -162,7 +162,7 @@ are.
 
 ## More
 
-- [How an update works](docs/how-it-works.md): checks, the Main loader, flash dumps.
+- [How an update works](docs/how-it-works.md): checks, the Main loader, the Main backup.
 - [SI updates](docs/si.md): what can be written, backup, and what to do when it stops.
 
 ## Development

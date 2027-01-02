@@ -31,15 +31,18 @@ func TestCommandLine(t *testing.T) {
 		{"flash", "rf", ""}, {"flash", "rf", "--dry-run"}, {"flash", "rf", "a.bin", "b.bin"}, {"flash", "--force", "rf", "a.bin"},
 		{"flash", "--dry-run=maybe", "rf", "a.bin"}, {"flash", "--backup", "b.bin", "main", "a.bin"},
 		{"flash", "--loader", "l.bin", "si", "a.ufw"}, {"flash", "--source", "old.ufw", "si", "a.ufw"},
-		{"backup"}, {"backup", "main"}, {"backup", "out.bin"}, {"backup", "si", "a.bin", "b.bin"},
+		{"backup"}, {"backup", "rf"}, {"backup", "out.bin"}, {"backup", "si", "a.bin", "b.bin"}, {"backup", "main", "a.bin", "b.bin"},
 		{"backup-si", "loader.bin", "backup.bin"}, {"enter-si-loader"}, {"pack-si", "app.bin", "out.ufw"},
 		{"si", "unknown"}, {"si", "restart", "port"}, {"si", "loader-info", "port"}, {"si", "probe-ram", "port"},
 		{"si", "dump-rom"}, {"si", "dump-rom", "a", "b"}, {"si", "verify-written", "a.ufw"}, {"si", "verify-written", "a", "b", "c"},
 		{"si", "pack"}, {"si", "pack", "app.bin"}, {"si", "pack", "app.bin", ""}, {"si", "pack", "", "out.ufw"},
 		{"si", "pack", "a", "b", "c"}, {"si", "pack", "--template=", "a", "b"}, {"si", "pack", "--custom", "app.bin", "out.ufw"},
-		{"dump"}, {"dump", ""}, {"dump", "a.bin", "b.bin"}, {"dump", "--start", "x", "a.bin"}, {"dump", "--size", "0", "a.bin"},
-		{"dump", "--start", "0x07ffffff", "a.bin"}, {"dump", "--start", "0x20000000", "a.bin"}, {"dump", "--size", "0x100001", "a.bin"},
-		{"dump", "--start", "0x080fffff", "--size", "2", "a.bin"}, {"dump", "--start", "0x100000000", "a.bin"},
+		{"dump", "a.bin"}, {"main", "unknown"}, {"main", "dump"}, {"main", "dump", "a.bin"}, {"main", "dump", "--start", "0x08000000", "a.bin"},
+		{"main", "dump", "--start", "0x08000000", "--size", "16", ""}, {"main", "dump", "--start", "0x08000000", "--size", "16", "a.bin", "b.bin"},
+		{"main", "dump", "--start", "x", "--size", "16", "a.bin"}, {"main", "dump", "--start", "0x08000000", "--size", "0", "a.bin"},
+		{"main", "dump", "--start", "0x07ffffff", "--size", "16", "a.bin"}, {"main", "dump", "--start", "0x20000000", "--size", "16", "a.bin"},
+		{"main", "dump", "--start", "0x08000000", "--size", "0x100001", "a.bin"}, {"main", "dump", "--start", "0x080fffff", "--size", "2", "a.bin"},
+		{"main", "dump", "--start", "0x100000000", "--size", "16", "a.bin"},
 	} {
 		if plans, err := parse(t, args...); err == nil || len(plans) != 0 {
 			t.Errorf("accepted %q: %+v", args, plans)
@@ -79,8 +82,9 @@ func TestCommandLine(t *testing.T) {
 		{[]string{"si", "verify-written", "new.ufw", "before.bin"}, options{cmd: "si verify-written", path: "new.ufw", source: "before.bin"}},
 		{[]string{"si", "pack", "app.bin", "out.ufw"}, options{cmd: "si pack", path: "app.bin", output: "out.ufw"}},
 		{[]string{"si", "pack", "--template", "stock.ufw", "app.bin", "out.ufw"}, options{cmd: "si pack", path: "app.bin", output: "out.ufw", source: "stock.ufw"}},
-		{[]string{"dump", "boot.bin"}, options{cmd: "dump", path: "boot.bin", start: 0x08000000, size: 0x5000}},
-		{[]string{"dump", "--start", "0x080e0000", "--size", "131072", "env.bin"}, options{cmd: "dump", path: "env.bin", start: 0x080e0000, size: 0x20000}},
+		{[]string{"backup", "main"}, options{cmd: "backup", target: firmware.Main}},
+		{[]string{"backup", "main", "boot.bin"}, options{cmd: "backup", target: firmware.Main, output: "boot.bin"}},
+		{[]string{"main", "dump", "--start", "0x080e0000", "--size", "131072", "env.bin"}, options{cmd: "main dump", output: "env.bin", start: 0x080e0000, size: 0x20000}},
 		// A trailing flag must never turn a dry run into a write.
 		{[]string{"flash", "rf", "a.bin", "--dry-run"}, options{cmd: "flash", target: firmware.RF, path: "a.bin", dry: true}},
 	} {
