@@ -36,7 +36,7 @@ func TestSIDryRunAndGenericWriteRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(log.String(), "Nothing was switched or written") || len(cfg.Writes) != 2 || len(ota.Writes) != 1 {
+	if !strings.Contains(log.String(), "Nothing written: dry run") || len(cfg.Writes) != 2 || len(ota.Writes) != 1 {
 		t.Fatalf("dry run wrote more than identity queries: %s", log.String())
 	}
 

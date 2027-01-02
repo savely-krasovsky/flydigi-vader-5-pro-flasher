@@ -7,6 +7,8 @@ import (
 	"io"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 // The loader reads 60 bytes at spareBase plus a position that the host sets
@@ -117,8 +119,9 @@ func ReadFlash(ctx context.Context, l Loader, start, size uint32, log io.Writer)
 		return nil, err
 	}
 
-	out := make([]byte, 0, size)
-	next, pos := uint32(10), start
+	data := make([]byte, 0, size)
+	pos := start
+	progress := out.NewProgress(log, "Reading")
 
 	for at := start; at < start+size; at += loaderChunk {
 		if err := ctx.Err(); err != nil {
@@ -139,14 +142,12 @@ func ReadFlash(ctx context.Context, l Loader, start, size uint32, log io.Writer)
 		}
 
 		pos = from + loaderChunk
-		out = append(out, b[at-from:min(loaderChunk, start+size-from)]...)
+		data = append(data, b[at-from:min(loaderChunk, start+size-from)]...)
 
-		for ; next <= 100 && uint64(len(out))*100/uint64(size) >= uint64(next); next += 10 {
-			fmt.Fprintf(log, "Main read: %d%%\n", next)
-		}
+		progress.Set(len(data), int(size))
 	}
 
 	// Every read moves the loader on by one chunk. A lost or repeated reply
 	// would leave it somewhere else.
-	return out, checkPosition(l, pos)
+	return data, checkPosition(l, pos)
 }

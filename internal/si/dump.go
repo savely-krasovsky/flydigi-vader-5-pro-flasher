@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 // The mask ROM of the BR23, as the chip maps it.
@@ -55,7 +57,7 @@ func DumpROM(ctx context.Context, output string) error {
 				return err
 			}
 
-			fmt.Fprintf(messages, "Saved %d bytes of the mask ROM from %#x.\n", len(data), romAddress)
+			out.Done(messages, "saved %d bytes of the mask ROM from %#x to %s.", len(data), romAddress, output)
 		}
 
 		return failed

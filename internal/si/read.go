@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 var le = binary.LittleEndian
@@ -239,7 +240,7 @@ var (
 	postWriteComparison = comparison{
 		stage:    "SI verification read",
 		mismatch: "the flash differs from the written SI or the saved tail",
-		progress: "Verifying the written SI",
+		progress: "Verifying",
 	}
 )
 
@@ -275,6 +276,8 @@ func compareFlash(
 
 		pass++
 
+		progress := out.NewProgress(messages, texts.progress)
+
 		page := make([]byte, 256)
 		for off := 0; off < len(want); off += len(page) {
 			if err := ctx.Err(); err != nil {
@@ -294,9 +297,7 @@ func compareFlash(
 				return nil, fmt.Errorf("%s at page %#x", texts.mismatch, off)
 			}
 
-			if (off+len(page))%(64*1024) == 0 {
-				fmt.Fprintf(messages, "%s: %d / %d KiB.\n", texts.progress, (off+len(page))/1024, len(want)/1024)
-			}
+			progress.Set(off+len(page), len(want))
 		}
 
 		return nil, nil
@@ -346,14 +347,14 @@ func readFlash(ctx context.Context, xfer exchange) ([]byte, error) {
 func readFlashCanary(ctx context.Context, xfer exchange) ([]byte, error) {
 	read := func(pass int, canary byte) ([]byte, error) {
 		data := bytes.Repeat([]byte{canary}, physicalFlashSize)
+		progress := out.NewProgress(messages, fmt.Sprintf("Reading the flash, pass %d of 2", pass))
+
 		for i := 0; i < len(data); i += 256 {
 			if err := xfer(ctx, false, loaderCDB(opFlashRead, uint32(i), 256, nil), data[i:i+256]); err != nil {
 				return nil, fmt.Errorf("backup read flash at %#x: %w", i, err)
 			}
 
-			if (i+256)%(64*1024) == 0 {
-				fmt.Fprintf(messages, "SI backup pass %d: %d / %d KiB read.\n", pass, (i+256)/1024, len(data)/1024)
-			}
+			progress.Set(i+256, len(data))
 		}
 
 		return data, nil

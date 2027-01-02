@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 var le = binary.LittleEndian
@@ -85,12 +86,8 @@ func Stage(ctx context.Context, l Loader, img *firmware.Image, log io.Writer) er
 		return fmt.Errorf("erase: %w", err)
 	}
 
-	next := 10
-	progress := func(done int) {
-		for ; next <= 100 && done*100/(2*len(img.Data)) >= next; next += 10 {
-			fmt.Fprintf(log, "Main write and readback: %d%%\n", next)
-		}
-	}
+	bar := out.NewProgress(log, "Writing and reading back")
+	progress := func(done int) { bar.Set(done, 2*len(img.Data)) }
 
 	for at := 0; at < len(img.Data); at += loaderChunk {
 		if err := ctx.Err(); err != nil {

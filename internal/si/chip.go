@@ -8,6 +8,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
@@ -117,14 +118,7 @@ func findChip(ctx context.Context, ops chipOps) (*chip, error) {
 			return nil, err
 		}
 
-		fmt.Fprintf(
-			messages,
-			"Controller at %s: Main %s, SI %s, RF %s.\n",
-			ctrl.at.Location,
-			firmware.FormatVersion(ctrl.id.Main),
-			firmware.FormatVersion(ctrl.id.SI),
-			firmware.FormatVersion(ctrl.id.Version),
-		)
+		fmt.Fprintln(messages, device.Describe(ctrl.at, ctrl.id))
 
 		return &chip{ops: ops, location: ctrl.at.Location, ctrl: ctrl, unlock: func() {}}, nil
 	}
@@ -260,9 +254,9 @@ func waitController(ctx context.Context, c *chip, si uint16) error {
 		}
 
 		if err == nil {
-			fmt.Fprintf(
+			out.Done(
 				messages,
-				"The controller is back: Main %s, SI %s, RF %s.\n",
+				"the controller is back with Main %s, SI %s, RF %s.",
 				firmware.FormatVersion(id.Main),
 				firmware.FormatVersion(id.SI),
 				firmware.FormatVersion(id.Version),

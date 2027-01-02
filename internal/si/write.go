@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 // validateCommand is the last check before a command reaches the chip. It
@@ -169,5 +170,15 @@ func executePlan(ctx context.Context, xfer exchange, original, target []byte) er
 		}
 	}
 
-	return runPlan(ctx, plan, func() error { return ctx.Err() }, perform)
+	progress, done := out.NewProgress(messages, "Writing"), 0
+
+	return runPlan(ctx, plan, func() error { return ctx.Err() }, func(ctx context.Context, step planStep) (uint16, error) {
+		crc, err := perform(ctx, step)
+		if err == nil {
+			done++
+			progress.Set(done, len(plan))
+		}
+
+		return crc, err
+	})
 }

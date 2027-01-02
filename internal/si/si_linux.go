@@ -313,7 +313,7 @@ func withLoaderLocked(ctx context.Context, location string, writeRAM bool, actio
 		return err
 	}
 
-	fmt.Fprintf(messages, "BR23 UBOOT1.00 at %s (%s), INQUIRY verified.\n", location, d.name)
+	fmt.Fprintf(messages, "SI chip in loader mode at %s (%s).\n", location, d.name)
 
 	if action != nil {
 		return action(fd, check)

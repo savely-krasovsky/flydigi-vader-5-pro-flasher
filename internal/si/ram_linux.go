@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 func checkRAMResult(h sgIOHeader) error {
@@ -56,7 +58,7 @@ func ProbeRAM(ctx context.Context, location string) error {
 			return err
 		}
 
-		fmt.Fprintln(messages, "BR23 RAM read, written, read back and restored.")
+		out.Done(messages, "one block of RAM was read, written, read back and restored.")
 
 		return nil
 	})

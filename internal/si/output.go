@@ -2,8 +2,9 @@ package si
 
 import (
 	"io"
-	"os"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
-// messages receives the progress messages and the result markers of the package.
-var messages io.Writer = os.Stdout
+// messages receives everything the package tells the user.
+var messages io.Writer = out.Stdout

@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 // expectedWritten is the flash that writing t over the backup leaves behind:
@@ -65,9 +66,9 @@ func verifyWrittenWith(
 		)
 	}
 
-	fmt.Fprintf(
+	out.Done(
 		messages,
-		"SI_WRITTEN_READ_ONLY_VERIFIED bytes=%d sha256=%x; the flash holds the image and the tail of the backup. The chip was not restarted.\n",
+		"the flash holds the image and the tail of the backup, %d bytes, SHA-256 %x. The chip was not restarted.",
 		len(expected),
 		sha256.Sum256(expected),
 	)

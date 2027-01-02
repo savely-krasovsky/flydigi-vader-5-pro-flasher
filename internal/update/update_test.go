@@ -165,7 +165,7 @@ func TestUpdate(t *testing.T) {
 					t.Fatalf("closed=%t confirmations=%d config=%d vendor=%d", closed, confirmations, len(c.Writes), len(p.Writes))
 				}
 
-				if strings.Contains(log.String(), "Verified ") != (err == nil && tc.transfer) {
+				if strings.Contains(log.String(), "Done: ") != (err == nil && tc.transfer) {
 					t.Fatal(log.String())
 				}
 			})
@@ -224,7 +224,7 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 			t.Fatalf("closed=%t config=%d vendor=%d", closed, len(c.Writes), len(p.Writes))
 		}
 
-		if !strings.Contains(log.String(), "Verified rf ") {
+		if !strings.Contains(log.String(), "Done: rf ") {
 			t.Fatal(log.String())
 		}
 	})

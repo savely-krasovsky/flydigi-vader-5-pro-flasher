@@ -28,6 +28,19 @@ type Identity struct {
 	CRC               uint32
 }
 
+// Describe names a device and what it runs, as every command shows it.
+func Describe(a Attachment, id Identity) string {
+	return fmt.Sprintf(
+		"Vader 5 Pro F5 at %s\nMain %s, SI %s, %s %s, active CRC %08x",
+		a.Location,
+		firmware.FormatVersion(id.Main),
+		firmware.FormatVersion(id.SI),
+		a.Kind,
+		firmware.FormatVersion(id.Version),
+		id.CRC,
+	)
+}
+
 // Session is an open device.
 type Session struct {
 	Attachment

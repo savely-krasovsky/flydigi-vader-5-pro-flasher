@@ -52,8 +52,6 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		cdb := loaderCDB(opRunApp, 1, 0, nil)
 		h, err := sgExchange(fd, false, cdb[:], reply)
 
-		fmt.Fprintln(messages, "Asked the SI loader to start the firmware.")
-
 		if err != nil || h.status != 0 || h.hostStatus != 0 || h.driverStatus != 0 {
 			return &restartInterrupted{fmt.Errorf(
 				"the restart request was interrupted: %v, status %d host %d driver %d",

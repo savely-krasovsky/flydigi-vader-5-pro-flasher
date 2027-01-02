@@ -10,6 +10,7 @@ import (
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/br23loader"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 // loaderBlob is the loader every operation starts.
@@ -132,7 +133,7 @@ func (j *flashJob) run(ctx context.Context, location string, access deviceAccess
 
 		fmt.Fprintf(
 			messages,
-			"Writing %d bytes of %s. The other %d bytes of flash stay as they are. Do not disconnect or interrupt.\n",
+			"About to write %d bytes of %s. The other %d bytes of flash stay as they are. Do not disconnect or interrupt.\n",
 			len(payload),
 			j.target.name(),
 			physicalFlashSize-len(payload),
@@ -221,9 +222,9 @@ func flash(ctx context.Context, t *target, save func([]byte) error, confirm func
 	defer c.close()
 
 	if t.app != nil {
-		fmt.Fprintln(
+		out.Warn(
 			messages,
-			"This is a custom SI application. The running application is what lets the flasher in, "+
+			"this is a custom SI application. The running application is what lets the flasher in, "+
 				"so one that does not start cannot be replaced over USB.",
 		)
 	}

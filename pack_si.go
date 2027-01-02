@@ -2,10 +2,10 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 func siComponents(path string) (map[string][]byte, error) {
@@ -42,7 +42,7 @@ func packSI(o options) error {
 		return err
 	}
 
-	fmt.Printf("Verified factory SI %s, %d bytes, SHA-256 %x\n", firmware.FormatVersion(firmware.SIVersion(img)), len(img.Data), img.Digest)
+	out.Done(out.Stdout, "factory SI %s, %d bytes, SHA-256 %x.", firmware.FormatVersion(firmware.SIVersion(img)), len(img.Data), img.Digest)
 
 	return nil
 }

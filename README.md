@@ -57,7 +57,9 @@ finished:
 ```
 
 Each command asks you to type a phrase such as `FLASH main 1a2b3c4d`. Nothing is
-written before that. **Do not touch the cable until the command has finished.**
+written before that. **Do not touch the cable until the command has finished.** Its
+last line starts with `Done:` when the image is installed, with `Nothing written:`
+when there was nothing to do, and with `Error:` otherwise.
 
 **6. Flash the receiver.** Unplug the cable, plug in the receiver, turn on the
 controller and wait until it connects. Then run:

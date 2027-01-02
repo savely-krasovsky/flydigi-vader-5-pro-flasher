@@ -9,6 +9,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 // DumpOptions names the output file and the flash range of a dump.
@@ -74,7 +75,7 @@ func (u *updater) dump(ctx context.Context, o DumpOptions) error {
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Saved %08x-%08x to %s, %d bytes\nSHA-256: %x\n", o.Start, o.Start+o.Size-1, o.Path, len(data), sha256.Sum256(data))
+	out.Done(u.out, "saved %08x-%08x to %s, %d bytes, SHA-256 %x.", o.Start, o.Start+o.Size-1, o.Path, len(data), sha256.Sum256(data))
 
 	return nil
 }
@@ -101,7 +102,7 @@ func (u *updater) readMain(ctx context.Context, s *device.Session, w mainloader.
 	}
 	defer l.Close()
 
-	fmt.Fprintln(u.out, "Main loader found. Reading.")
+	fmt.Fprintln(u.out, "Main loader found.")
 
 	data, err := mainloader.ReadFlash(ctx, l, o.Start, o.Size, u.out)
 

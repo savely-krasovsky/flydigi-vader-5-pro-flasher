@@ -10,6 +10,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
 )
 
@@ -90,7 +91,7 @@ func (u *updater) commit(ctx context.Context, s *device.Session, first device.Id
 		return err
 	}
 
-	fmt.Fprintln(u.out, "Starting OTA. Do not disconnect the device.")
+	fmt.Fprintln(u.out, "Starting the update. Do not disconnect the device.")
 
 	if img.Target == firmware.Main {
 		err = u.programMain(ctx, s, w, img, device.LegacyMain(id.Main))
@@ -204,7 +205,7 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 		return err
 	}
 
-	fmt.Fprintf(u.out, "Vader 5 Pro F5 at %s\nMain %s, SI %s, %s %s, active CRC %08x\n", a.Location, firmware.FormatVersion(id.Main), firmware.FormatVersion(id.SI), a.Kind, firmware.FormatVersion(id.Version), id.CRC)
+	fmt.Fprintln(u.out, device.Describe(a, id))
 
 	if img == nil {
 		return nil
@@ -215,7 +216,7 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 			return err
 		}
 
-		fmt.Fprintln(u.out, "Dry run: the SI chip of this controller can be reached. What its flash holds is read only by flash or backup. Nothing was switched or written.")
+		out.Unchanged(u.out, "dry run. The SI chip of this controller can be reached; what its flash holds is read only by flash or backup.")
 
 		return nil
 	}
@@ -225,11 +226,11 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 	}
 
 	if img.Target == firmware.Main && !img.Legacy && id.SI < testedSIVersion {
-		fmt.Fprintf(u.out, "Warning: SI %s is older than %s, the version this Main was tested with. Consider updating it with Flydigi's software first.\n", firmware.FormatVersion(id.SI), firmware.FormatVersion(testedSIVersion))
+		out.Warn(u.out, "SI %s is older than %s, the version this Main was tested with. Consider updating it with Flydigi's software first.", firmware.FormatVersion(id.SI), firmware.FormatVersion(testedSIVersion))
 	}
 
 	if img.Target != firmware.Main && img.CRC == id.CRC {
-		fmt.Fprintln(u.out, "Active image CRC already matches. No update requested.")
+		out.Unchanged(u.out, "the device already runs this image.")
 		return nil
 	}
 
@@ -244,12 +245,12 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 	}
 
 	if !writeEnabled && img.Target == firmware.Main {
-		fmt.Fprintf(u.out, "Dry run: would replace Main %s with the image, CRC %08x. No update requested.\n", firmware.FormatVersion(id.Main), img.CRC)
+		out.Unchanged(u.out, "dry run. A real run would replace Main %s with the image, CRC %08x.", firmware.FormatVersion(id.Main), img.CRC)
 		return nil
 	}
 
 	if !writeEnabled {
-		fmt.Fprintf(u.out, "Dry run: would update %s, CRC %08x -> %08x. No update requested.\n", img.Target, id.CRC, img.CRC)
+		out.Unchanged(u.out, "dry run. A real run would update %s, CRC %08x -> %08x.", img.Target, id.CRC, img.CRC)
 		return nil
 	}
 
@@ -268,9 +269,9 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 	s.Close()
 
 	if img.Target == firmware.Main {
-		fmt.Fprintln(u.out, "Main image written and verified in the spare slot. Waiting for the restart...")
+		fmt.Fprintln(u.out, "Main image written and verified in the spare slot. Waiting for the controller, up to 45 seconds.")
 	} else {
-		fmt.Fprintln(u.out, "Device reported OTA success. Waiting for the installed image CRC...")
+		fmt.Fprintln(u.out, "The device accepted the image. Waiting for it to come back, up to 45 seconds.")
 	}
 
 	after, err := u.checkReturn(ctx, a, id, img)
@@ -279,16 +280,16 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 	}
 
 	if img.Target == firmware.Main {
-		fmt.Fprintf(u.out, "Controller returned with Main %s (was %s).\n", firmware.FormatVersion(after.Main), firmware.FormatVersion(id.Main))
-
 		if after.Main == id.Main {
 			fmt.Fprintln(u.out, "The version did not change. The controller cannot report which Main image is running.")
 		}
 
+		out.Done(u.out, "the controller is back with Main %s (was %s).", firmware.FormatVersion(after.Main), firmware.FormatVersion(id.Main))
+
 		return nil
 	}
 
-	fmt.Fprintf(u.out, "Verified %s %s after restart, active CRC %08x\n", a.Kind, firmware.FormatVersion(after.Version), after.CRC)
+	out.Done(u.out, "%s %s is installed, active CRC %08x.", a.Kind, firmware.FormatVersion(after.Version), after.CRC)
 
 	return nil
 }

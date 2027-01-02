@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
@@ -470,7 +471,7 @@ func withDiskLocked(ctx context.Context, location string, action func(windows.Ha
 
 	defer windows.CloseHandle(h)
 
-	fmt.Fprintf(messages, "BR23 UBOOT1.00 at %s, INQUIRY verified.\n", location)
+	fmt.Fprintf(messages, "SI chip in loader mode at %s.\n", location)
 
 	return action(h, check)
 }
@@ -599,7 +600,7 @@ func ProbeRAM(ctx context.Context, location string) error {
 			return err
 		}
 
-		fmt.Fprintln(messages, "BR23 RAM read, written, read back and restored.")
+		out.Done(messages, "one block of RAM was read, written, read back and restored.")
 
 		return nil
 	})
@@ -651,8 +652,6 @@ func resetLoaderLocked(ctx context.Context, location string) error {
 		}
 
 		cdb = loaderCDB(opRunApp, 1, 0, nil)
-
-		fmt.Fprintln(messages, "Asking the SI loader to start the firmware.")
 
 		if err := diskTransfer(h, false, cdb[:], reply, true); err != nil {
 			return &restartInterrupted{err}

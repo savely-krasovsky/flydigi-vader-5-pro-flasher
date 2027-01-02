@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 // Includes the nonzero HID report ID in byte zero.
@@ -169,7 +171,7 @@ func transfer(ctx context.Context, d port, stream []report, log io.Writer) error
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 
-	next := 10
+	progress := out.NewProgress(log, "Writing")
 
 	for i, p := range stream {
 		end := i == len(stream)-1
@@ -184,9 +186,8 @@ func transfer(ctx context.Context, d port, stream []report, log io.Writer) error
 			return fmt.Errorf("%s: %w", phase, err)
 		}
 
-		if !end && i*100/(len(stream)-2) >= next {
-			fmt.Fprintf(log, "Data acknowledged: %d%%\n", next)
-			next += 10
+		if !end {
+			progress.Set(i, len(stream)-2)
 		}
 	}
 

@@ -10,6 +10,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 )
 
 func confirm(img *firmware.Image) error {
@@ -18,7 +19,7 @@ func confirm(img *firmware.Image) error {
 	}
 
 	challenge := fmt.Sprintf("FLASH %s %x", img.Target, img.Digest[:4])
-	fmt.Printf("Experimental firmware update. A failed update may leave the device unusable.\nClose games and controller apps. Keep the USB connection and power stable.\nType %q to write: ", challenge)
+	fmt.Fprintf(out.Stdout, "Experimental firmware update. A failed update may leave the device unusable.\nClose games and controller apps. Keep the USB connection and power stable.\nType %q to write: ", challenge)
 
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil || strings.TrimRight(line, "\r\n") != challenge {

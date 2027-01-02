@@ -2,11 +2,11 @@ package update
 
 import (
 	"context"
-	"os"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/usb"
 )
 
@@ -23,7 +23,7 @@ func newUpdater() updater {
 		open:          device.Open,
 		prepareLoader: mainloader.Prepare,
 		ensureIdle:    device.EnsureIdle,
-		out:           os.Stdout,
+		out:           out.Stdout,
 	}
 }
 

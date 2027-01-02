@@ -17,6 +17,7 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/mainloader"
+	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/out"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/update"
 )
@@ -334,18 +335,18 @@ func readImage(o options) (*firmware.Image, error) {
 		return nil, fmt.Errorf("image is for %s, requested %s", img.Target, o.target)
 	}
 
-	fmt.Printf("Image: %s, %d bytes", img.Target, len(img.Data))
+	fmt.Fprintf(out.Stdout, "Image: %s, %d bytes", img.Target, len(img.Data))
 
 	switch img.Target {
 	case firmware.SI:
-		fmt.Printf(", %s", note)
+		fmt.Fprintf(out.Stdout, ", %s", note)
 	case firmware.Main:
-		fmt.Printf(", CRC %08x", img.CRC)
+		fmt.Fprintf(out.Stdout, ", CRC %08x", img.CRC)
 	default:
-		fmt.Printf(", CRC %08x, %d HID reports", img.CRC, len(device.Reports(img.Data)))
+		fmt.Fprintf(out.Stdout, ", CRC %08x, %d HID reports", img.CRC, len(device.Reports(img.Data)))
 	}
 
-	fmt.Printf("\nSHA-256: %x\n", img.Digest)
+	fmt.Fprintf(out.Stdout, "\nSHA-256: %x\n", img.Digest)
 
 	return img, nil
 }
@@ -362,8 +363,14 @@ func execute(ctx context.Context, o options) error {
 	}
 
 	img, err := readImage(o)
-	if err != nil || o.cmd == "verify" {
+	if err != nil {
 		return err
+	}
+
+	if o.cmd == "verify" {
+		out.Done(out.Stdout, "the %s image passed the offline checks. They cannot tell whether it starts.", img.Target)
+
+		return nil
 	}
 
 	if o.output != "" && img.Target != firmware.SI {
@@ -382,7 +389,7 @@ func execute(ctx context.Context, o options) error {
 
 func main() {
 	if err := newCommand(execute).Run(context.Background(), os.Args); err != nil {
-		fmt.Fprintln(os.Stderr, "flydigi-vader-5-pro-flasher:", err)
+		out.Fail(err)
 		os.Exit(1)
 	}
 }
