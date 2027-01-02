@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/device"
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/firmware"
@@ -14,12 +13,11 @@ import (
 	"github.com/savely-krasovsky/flydigi-vader-5-pro-flasher/internal/si"
 )
 
-// Keep the update sequence independent of the system HID and console APIs.
+// updater runs the commands of Main, the radio and the receiver. The tests
+// replace what touches a device or the console.
 type updater struct {
-	discover      func() (device.Attachment, error)
-	open          func(device.Attachment) (*device.Session, error)
+	link          device.Link
 	prepareLoader func(device.Attachment) (mainloader.Waiter, error)
-	ensureIdle    func() error
 	confirm       func(*firmware.Image) error
 	out           io.Writer
 }
@@ -53,39 +51,15 @@ func attachment(kind firmware.Target) string {
 	return "the controller on a data cable"
 }
 
-func (u *updater) checkBinding(a device.Attachment) error {
-	now, err := u.discover()
-	if err != nil {
-		return err
-	}
-
-	if now != a {
-		return errors.New("the device was reconnected during the command")
-	}
-
-	return nil
-}
-
-func (u *updater) identify(ctx context.Context, s *device.Session) (device.Identity, error) {
-	if err := u.checkBinding(s.Attachment); err != nil {
-		return device.Identity{}, err
-	}
-
-	id, err := device.Probe(ctx, s)
-	if err != nil {
-		return id, err
-	}
-
-	return id, u.checkBinding(s.Attachment)
-}
-
 // Recheck the same open handles after the user has reviewed the plan.
-func (u *updater) commit(ctx context.Context, s *device.Session, first device.Identity, w mainloader.Waiter, img *firmware.Image) error {
-	if err := u.ensureIdle(); err != nil {
+func (u *updater) commit(ctx context.Context, d *device.Device, w mainloader.Waiter, img *firmware.Image) error {
+	if err := u.link.Idle(); err != nil {
 		return err
 	}
 
-	id, err := u.identify(ctx, s)
+	first := d.ID
+
+	id, err := d.Probe(ctx)
 	if err != nil {
 		return err
 	}
@@ -96,16 +70,16 @@ func (u *updater) commit(ctx context.Context, s *device.Session, first device.Id
 		return errors.New("the device changed after the confirmation; nothing was written")
 	}
 
-	if err := checkTransition(s.Attachment, id, img); err != nil {
+	if err := checkTransition(d.Attachment, id, img); err != nil {
 		return err
 	}
 
 	fmt.Fprintf(u.out, "About to write %d bytes to %s. Do not disconnect or interrupt.\n", len(img.Data), img.Target)
 
 	if img.Target == firmware.Main {
-		err = u.programMain(ctx, s, w, img, device.LegacyMain(id.Main))
+		err = u.programMain(ctx, d.Session, w, img, device.LegacyMain(id.Main))
 	} else {
-		err = s.Program(ctx, img, u.out, device.LegacyMain(id.Main))
+		err = d.Session.Program(ctx, img, u.out, device.LegacyMain(id.Main))
 	}
 
 	if errors.Is(err, errNotActivated) {
@@ -119,77 +93,43 @@ func (u *updater) commit(ctx context.Context, s *device.Session, first device.Id
 	return nil
 }
 
+// checkReturn waits for the device after its restart and tells whether it
+// runs the image.
 func (u *updater) checkReturn(ctx context.Context, old device.Attachment, id device.Identity, img *firmware.Image) (device.Identity, error) {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-
-	var last error
-
-	for {
-		select {
-		case <-ctx.Done():
-			return device.Identity{}, fmt.Errorf(
-				"the image was written, but the device did not come back with it within 45 seconds (last check: %v); reconnect it and run inspect",
-				last,
-			)
-		case <-time.After(time.Second):
-		}
-
-		a, err := u.discover()
-		if err != nil {
-			last = err
-			continue
-		}
-
-		if a.Location != old.Location || a.Kind != old.Kind {
-			return device.Identity{}, errors.New("the image was written, but another device came back; run inspect")
-		}
-
-		s, err := u.open(a)
-		if err != nil {
-			last = err
-			continue
-		}
-
-		got, err := u.identify(ctx, s)
-		s.Close()
-
-		if err != nil {
-			last = err
-			continue
-		}
-
+	got, err := u.link.AwaitReturn(ctx, old, func(got device.Identity) error {
 		if got.UID != id.UID {
-			return device.Identity{}, errors.New("the image was written, but another board came back on the port; run inspect")
+			return fmt.Errorf("%w: the board is not the same", device.ErrOtherDevice)
 		}
 
 		// Main reports only its version, which custom builds may keep. It
 		// learns the radio version some time after the start.
 		if img.Target == firmware.Main {
 			if (img.Legacy && got.Main != 0x7154) || (!img.Legacy && device.LegacyMain(got.Main)) {
-				last = fmt.Errorf("unexpected Main %s after restart", firmware.FormatVersion(got.Main))
-				continue
+				return fmt.Errorf("unexpected Main %s after restart", firmware.FormatVersion(got.Main))
 			}
 
 			if got.Version != id.Version || got.CRC != id.CRC {
-				last = fmt.Errorf("radio reports %s with CRC %08x", firmware.FormatVersion(got.Version), got.CRC)
-				continue
+				return fmt.Errorf("radio reports %s with CRC %08x", firmware.FormatVersion(got.Version), got.CRC)
 			}
 
-			return got, nil
+			return nil
 		}
 
 		if got.Main != id.Main {
-			return device.Identity{}, errors.New("the image was written, but the controller reports another Main; run inspect")
+			return fmt.Errorf("%w: the controller reports another Main", device.ErrOtherDevice)
 		}
 
 		if got.CRC != img.CRC {
-			last = fmt.Errorf("active CRC %08x, expected %08x", got.CRC, img.CRC)
-			continue
+			return fmt.Errorf("active CRC %08x, expected %08x", got.CRC, img.CRC)
 		}
 
-		return got, nil
+		return nil
+	})
+	if err != nil {
+		return got, fmt.Errorf("the image was written, but %w; reconnect the device and run inspect", err)
 	}
+
+	return got, nil
 }
 
 func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled bool) error {
@@ -197,30 +137,22 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 		return errors.New("SI writes go through si.Flash")
 	}
 
-	a, err := u.discover()
+	d, err := u.link.Identify(ctx)
 	if err != nil {
 		return err
 	}
+	defer d.Close()
 
-	if img != nil && img.Target.Connection() != a.Kind {
-		return fmt.Errorf("a %s image needs %s, and %s is connected", img.Target, attachment(img.Target.Connection()), attachment(a.Kind))
-	}
-
-	s, err := u.open(a)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-
-	id, err := u.identify(ctx, s)
-	if err != nil {
-		return err
-	}
+	a, id := d.Attachment, d.ID
 
 	fmt.Fprintln(u.out, device.Describe(a, id))
 
 	if img == nil {
 		return nil
+	}
+
+	if img.Target.Connection() != a.Kind {
+		return fmt.Errorf("a %s image needs %s, and %s is connected", img.Target, attachment(img.Target.Connection()), attachment(a.Kind))
 	}
 
 	if img.Target == firmware.SI {
@@ -266,7 +198,7 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 		return nil
 	}
 
-	if err := u.ensureIdle(); err != nil {
+	if err := u.link.Idle(); err != nil {
 		return err
 	}
 
@@ -274,16 +206,16 @@ func (u *updater) run(ctx context.Context, img *firmware.Image, writeEnabled boo
 		return err
 	}
 
-	if err := u.commit(ctx, s, id, w, img); err != nil {
+	if err := u.commit(ctx, d, w, img); err != nil {
 		return err
 	}
 
-	s.Close()
+	d.Close()
 
 	if img.Target == firmware.Main {
-		fmt.Fprintln(u.out, "Written and verified. Restarting the controller and waiting for it, up to 45 seconds.")
+		fmt.Fprintln(u.out, "Written and verified. Restarting the controller and waiting for it, up to a minute.")
 	} else {
-		fmt.Fprintln(u.out, "Written and accepted. Waiting for the device to restart, up to 45 seconds.")
+		fmt.Fprintln(u.out, "Written and accepted. Waiting for the device to restart, up to a minute.")
 	}
 
 	after, err := u.checkReturn(ctx, a, id, img)

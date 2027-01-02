@@ -21,24 +21,16 @@ type DumpOptions struct {
 // dump saves a part of the Main flash. It requests update mode but sends the
 // loader no report that writes or erases.
 func (u *updater) dump(ctx context.Context, o DumpOptions) error {
-	a, err := u.discover()
+	d, err := u.link.Identify(ctx)
 	if err != nil {
 		return err
 	}
+	defer d.Close()
+
+	a, id, s := d.Attachment, d.ID, d.Session
 
 	if a.Kind != firmware.Main.Connection() {
 		return fmt.Errorf("a dump needs %s, and %s is connected", attachment(firmware.RF), attachment(a.Kind))
-	}
-
-	s, err := u.open(a)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-
-	id, err := u.identify(ctx, s)
-	if err != nil {
-		return err
 	}
 
 	fmt.Fprintln(u.out, device.Describe(a, id))
@@ -49,7 +41,7 @@ func (u *updater) dump(ctx context.Context, o DumpOptions) error {
 	}
 	defer w.Close()
 
-	if err := u.ensureIdle(); err != nil {
+	if err := u.link.Idle(); err != nil {
 		return err
 	}
 

@@ -155,7 +155,7 @@ func backup(ctx context.Context, save func([]byte) error, ops chipOps) error {
 
 	si := uint16(0)
 	if c.ctrl != nil {
-		si = c.ctrl.id.SI
+		si = c.ctrl.ID.SI
 	}
 
 	return c.finish(ctx, err, false, si)

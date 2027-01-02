@@ -64,7 +64,7 @@ func TestUpdate(t *testing.T) {
 		{"wired", firmware.RF, "", 1, 2, true},
 		{"receiver", firmware.Dongle, "", 1, 2, true},
 		{"wrong port", firmware.RF, "another device came back", 1, 2, true},
-		{"wrong board", firmware.Dongle, "another board", 1, 2, true},
+		{"wrong board", firmware.Dongle, "the board is not the same", 1, 2, true},
 		{"old image", firmware.RF, "did not come back", 1, 2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,34 +104,37 @@ func TestUpdate(t *testing.T) {
 
 				confirmations := 0
 				u := updater{
-					out:      &log,
-					discover: func() (device.Attachment, error) { return a, nil },
-					open: func(device.Attachment) (*device.Session, error) {
-						if !closed {
-							return s, nil
-						}
+					link: device.Link{
+						Discover: func() (device.Attachment, error) { return a, nil },
+						Open: func(device.Attachment) (*device.Session, error) {
+							if !closed {
+								return s, nil
+							}
 
-						next, cfg, ota := currentSession(tc.kind)
-						next.Attachment = a
-						next.Close = func() {}
+							next, cfg, ota := currentSession(tc.kind)
+							next.Attachment = a
+							next.Close = func() {}
 
-						if tc.name == "wrong board" {
-							cfg.Replies[2] = testkit.Reply(4, 0x14, 0x20, 98)
-						}
+							if tc.name == "wrong board" {
+								cfg.Replies[2] = testkit.Reply(4, 0x14, 0x20, 98)
+							}
 
-						if tc.name != "old image" {
-							le.PutUint32(ota.Replies[0][8:], img.CRC)
-						}
+							if tc.name != "old image" {
+								le.PutUint32(ota.Replies[0][8:], img.CRC)
+							}
 
-						return next, nil
+							return next, nil
+						},
+						Idle: func() error {
+							if tc.name == "app running" {
+								return errors.New("busy")
+							}
+
+							return nil
+						},
+						Probe: device.Probe,
 					},
-					ensureIdle: func() error {
-						if tc.name == "app running" {
-							return errors.New("busy")
-						}
-
-						return nil
-					},
+					out: &log,
 					confirm: func(*firmware.Image) error {
 						confirmations++
 
@@ -196,23 +199,26 @@ func TestLegacyRFEchoUpdate(t *testing.T) {
 		var log bytes.Buffer
 
 		u := updater{
-			out:      &log,
-			discover: func() (device.Attachment, error) { return a, nil },
-			open: func(device.Attachment) (*device.Session, error) {
-				if !closed {
-					return s, nil
-				}
+			link: device.Link{
+				Discover: func() (device.Attachment, error) { return a, nil },
+				Open: func(device.Attachment) (*device.Session, error) {
+					if !closed {
+						return s, nil
+					}
 
-				next, _, ota := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
-				next.Attachment = a
-				next.Close = func() {}
+					next, _, ota := sessionWith(firmware.RF, 0x7154, 0x1026, 1)
+					next.Attachment = a
+					next.Close = func() {}
 
-				le.PutUint32(ota.Replies[0][8:], img.CRC)
+					le.PutUint32(ota.Replies[0][8:], img.CRC)
 
-				return next, nil
+					return next, nil
+				},
+				Idle:  func() error { return nil },
+				Probe: device.Probe,
 			},
-			ensureIdle: func() error { return nil },
-			confirm:    func(*firmware.Image) error { return nil },
+			out:     &log,
+			confirm: func(*firmware.Image) error { return nil },
 		}
 
 		if err := u.run(t.Context(), img, true); err != nil {
@@ -248,21 +254,24 @@ func TestMainReturnRejectsUnchangedGeneration(t *testing.T) {
 			a := before.Attachment
 			opens := 0
 			u := updater{
-				discover: func() (device.Attachment, error) { return a, nil },
-				open: func(device.Attachment) (*device.Session, error) {
-					opens++
-					if opens == 2 {
-						if legacy {
-							main, mode = 0x7154, 1
-						} else {
-							main, mode = 0x7228, 0
+				link: device.Link{
+					Discover: func() (device.Attachment, error) { return a, nil },
+					Open: func(device.Attachment) (*device.Session, error) {
+						opens++
+						if opens == 2 {
+							if legacy {
+								main, mode = 0x7154, 1
+							} else {
+								main, mode = 0x7228, 0
+							}
 						}
-					}
 
-					next, _, _ := sessionWith(firmware.RF, main, 0x1048, mode)
-					next.Close = func() {}
+						next, _, _ := sessionWith(firmware.RF, main, 0x1048, mode)
+						next.Close = func() {}
 
-					return next, nil
+						return next, nil
+					},
+					Probe: device.Probe,
 				},
 			}
 
@@ -300,9 +309,12 @@ func TestOldSIOnlyWarns(t *testing.T) {
 		var log bytes.Buffer
 
 		u := updater{
+			link: device.Link{
+				Discover: func() (device.Attachment, error) { return s.Attachment, nil },
+				Open:     func(device.Attachment) (*device.Session, error) { return s, nil },
+				Probe:    device.Probe,
+			},
 			out:           &log,
-			discover:      func() (device.Attachment, error) { return s.Attachment, nil },
-			open:          func(device.Attachment) (*device.Session, error) { return s, nil },
 			prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return new(fakeWaiter), nil },
 		}
 

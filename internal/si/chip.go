@@ -65,7 +65,9 @@ func CheckController(at device.Attachment, id device.Identity) error {
 
 // chipOps are the steps of an SI operation that touch a device.
 type chipOps struct {
-	controller controllerOps
+	// link reaches the controller in its normal mode.
+	link device.Link
+	lock func() (func(), error)
 	// findLoader returns the port of the only SI chip in BR23 mode.
 	findLoader func() (string, error)
 	enter      func(context.Context, *device.Session, device.Identity) error
@@ -75,7 +77,8 @@ type chipOps struct {
 }
 
 var realChip = chipOps{
-	controller: realController,
+	link:       device.USB,
+	lock:       usb.Lock,
 	findLoader: findLoaderPort,
 	enter:      enterLoaderMode,
 	access:     withDeviceLocked,
@@ -101,7 +104,7 @@ type chip struct {
 	location string
 	// ctrl is the controller in its normal mode. It is nil for a chip that
 	// was found in BR23 mode, whose controller could not be asked anything.
-	ctrl *controller
+	ctrl *device.Device
 	// running tells that the loader may run already.
 	running bool
 	unlock  func()
@@ -110,44 +113,58 @@ type chip struct {
 // findChip identifies the wired controller or, if there is none, the SI chip
 // that is already in BR23 mode. The caller calls close.
 func findChip(ctx context.Context, ops chipOps) (*chip, error) {
-	ctrl, err := identifyController(ctx, ops.controller)
+	if err := ops.link.Idle(); err != nil {
+		return nil, err
+	}
+
+	unlock, err := ops.lock()
+	if err != nil {
+		return nil, err
+	}
+
+	c := &chip{ops: ops, unlock: unlock}
+
+	c.ctrl, err = ops.link.Identify(ctx)
 	if err == nil {
-		if err = CheckController(ctrl.at, ctrl.id); err != nil {
-			ctrl.close()
+		if err = CheckController(c.ctrl.Attachment, c.ctrl.ID); err != nil {
+			c.close()
 
 			return nil, err
 		}
 
-		fmt.Fprintln(messages, device.Describe(ctrl.at, ctrl.id))
+		fmt.Fprintln(messages, device.Describe(c.ctrl.Attachment, c.ctrl.ID))
 
-		return &chip{ops: ops, location: ctrl.at.Location, ctrl: ctrl, unlock: func() {}}, nil
+		c.location = c.ctrl.Location
+
+		return c, nil
 	}
+
+	c.ctrl = nil
 
 	if !errors.Is(err, device.ErrNotFound) {
-		return nil, err
-	}
+		c.close()
 
-	unlock, lockErr := ops.controller.lock()
-	if lockErr != nil {
-		return nil, lockErr
+		return nil, err
 	}
 
 	location, findErr := ops.findLoader()
 	if findErr != nil {
-		unlock()
+		c.close()
 
-		return nil, fmt.Errorf("%w, and no SI chip in loader mode either (%v); connect the controller with a cable", err, findErr)
+		return nil, fmt.Errorf("%w, and no SI chip in loader mode either (%v)", err, findErr)
 	}
 
 	fmt.Fprintf(messages, "No controller answers, but its SI chip is in loader mode at %s. Continuing with it.\n", location)
 
-	return &chip{ops: ops, location: location, running: true, unlock: unlock}, nil
+	c.location, c.running = location, true
+
+	return c, nil
 }
 
 // close ends the session with the controller and releases the USB lock.
 func (c *chip) close() {
 	if c.ctrl != nil {
-		c.ctrl.close()
+		c.ctrl.Close()
 	}
 
 	c.unlock()
@@ -163,13 +180,13 @@ func (c *chip) enter(ctx context.Context) error {
 		return err
 	}
 
-	if !c.ctrl.stillAttached() {
-		return errors.New("the controller was reconnected; nothing was done")
+	if err := c.ctrl.Attached(); err != nil {
+		return fmt.Errorf("%w; nothing was done", err)
 	}
 
 	fmt.Fprintln(messages, "Switching the SI chip to loader mode. Nothing is written yet.")
 
-	if err := c.ops.enter(ctx, c.ctrl.session, c.ctrl.id); err != nil {
+	if err := c.ops.enter(ctx, c.ctrl.Session, c.ctrl.ID); err != nil {
 		return fmt.Errorf(
 			"the SI chip did not enter loader mode; nothing was written to flash; "+
 				"the controller restarts by itself within two minutes, then run inspect: %w",
@@ -177,7 +194,7 @@ func (c *chip) enter(ctx context.Context) error {
 		)
 	}
 
-	c.ctrl.session.Close()
+	c.ctrl.Session.Close()
 
 	return nil
 }
@@ -235,55 +252,34 @@ func (c *chip) finish(ctx context.Context, failure error, written bool, si uint1
 	return waitErr
 }
 
-// waitController waits up to a minute for the controller on the port of the
-// chip. A controller that was identified before has to come back as the same
-// board with the same Main and radio.
+// waitController waits for the controller on the port of the chip. A
+// controller that was identified before has to come back as the same board
+// with the same Main and radio.
 func waitController(ctx context.Context, c *chip, si uint16) error {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
+	at := device.Attachment{Kind: firmware.RF, Location: c.location}
 
-	var last error
-
-	for {
-		id, err := probeAt(ctx, c.location)
-		if err == nil {
-			err = sameController(c, id, si)
-			if errors.Is(err, errOtherBoard) {
-				return err
-			}
-		}
-
-		if err == nil {
-			out.Done(messages, "the controller is back with %s.", device.Versions(device.Attachment{Kind: firmware.RF}, id))
-
-			return nil
-		}
-
-		last = err
-
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf(
-				"the controller did not come back within a minute (last check: %v). "+
-					"Move the mode switch to another position and back, then run inspect. "+
-					"If the controller works but reports SI 0.0.0.0, the SI image does not start, "+
-					"and it cannot be replaced over USB",
-				last,
-			)
-		case <-time.After(time.Second):
-		}
+	id, err := c.ops.link.AwaitReturn(ctx, at, func(id device.Identity) error { return sameController(c, id, si) })
+	if err != nil {
+		return fmt.Errorf(
+			"%w. Move the mode switch to another position and back, then run inspect. "+
+				"If the controller works but reports SI 0.0.0.0, the SI image does not start, "+
+				"and it cannot be replaced over USB",
+			err,
+		)
 	}
-}
 
-var errOtherBoard = errors.New("another board came back on the port")
+	out.Done(messages, "the controller is back with %s.", device.Versions(at, id))
+
+	return nil
+}
 
 // sameController compares the controller that came back with the one that
 // was identified, and its SI version with si unless that is zero.
 func sameController(c *chip, id device.Identity, si uint16) error {
 	if c.ctrl != nil {
-		old := c.ctrl.id
+		old := c.ctrl.ID
 		if id.UID != old.UID {
-			return errOtherBoard
+			return fmt.Errorf("%w: the board is not the same", device.ErrOtherDevice)
 		}
 
 		if id.Main != old.Main || id.Version != old.Version || id.CRC != old.CRC {
@@ -298,26 +294,6 @@ func sameController(c *chip, id device.Identity, si uint16) error {
 	return nil
 }
 
-// probeAt reads the identity of the wired controller at location.
-func probeAt(ctx context.Context, location string) (device.Identity, error) {
-	at, err := device.Discover()
-	if err != nil {
-		return device.Identity{}, err
-	}
-
-	if at.Location != location || at.Kind != firmware.RF {
-		return device.Identity{}, errors.New("the device is on another port or is the receiver")
-	}
-
-	session, err := device.Open(at)
-	if err != nil {
-		return device.Identity{}, err
-	}
-	defer session.Close()
-
-	return device.Probe(ctx, session)
-}
-
 // Restart starts the firmware of an SI chip that was left in loader mode and
 // waits for the controller. It writes nothing to the flash.
 func Restart(ctx context.Context) error {
@@ -329,11 +305,11 @@ func Restart(ctx context.Context) error {
 }
 
 func restart(ctx context.Context, ops chipOps) error {
-	if err := ops.controller.idle(); err != nil {
+	if err := ops.link.Idle(); err != nil {
 		return err
 	}
 
-	unlock, err := ops.controller.lock()
+	unlock, err := ops.lock()
 	if err != nil {
 		return err
 	}

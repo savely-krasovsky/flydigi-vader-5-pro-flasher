@@ -28,7 +28,7 @@ written.
 The receiver takes the image directly. The radio is first switched to update mode,
 and a bad or missing answer stops the update.
 
-Afterwards the updater waits up to 45 seconds for the same port, board, Main
+Afterwards the updater waits up to a minute for the same port, board, Main
 version and the CRC of the new image. It does not read back the flash.
 
 ## Main

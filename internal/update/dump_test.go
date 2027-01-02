@@ -59,11 +59,14 @@ func TestDump(t *testing.T) {
 				var log bytes.Buffer
 
 				u := updater{
+					link: device.Link{
+						Discover: func() (device.Attachment, error) { return s.Attachment, nil },
+						Open:     func(device.Attachment) (*device.Session, error) { return s, nil },
+						Idle:     func() error { return nil },
+						Probe:    device.Probe,
+					},
 					out:           &log,
-					discover:      func() (device.Attachment, error) { return s.Attachment, nil },
-					open:          func(device.Attachment) (*device.Session, error) { return s, nil },
 					prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return w, nil },
-					ensureIdle:    func() error { return nil },
 				}
 
 				err := u.dump(t.Context(), DumpOptions{Path: path, Start: 0x08000000, Size: 0x5000})
@@ -123,11 +126,14 @@ func TestDumpLegacyWithoutAck(t *testing.T) {
 				var log bytes.Buffer
 
 				u := updater{
+					link: device.Link{
+						Discover: func() (device.Attachment, error) { return s.Attachment, nil },
+						Open:     func(device.Attachment) (*device.Session, error) { return s, nil },
+						Idle:     func() error { return nil },
+						Probe:    device.Probe,
+					},
 					out:           &log,
-					discover:      func() (device.Attachment, error) { return s.Attachment, nil },
-					open:          func(device.Attachment) (*device.Session, error) { return s, nil },
 					prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return w, nil },
-					ensureIdle:    func() error { return nil },
 				}
 
 				err := u.dump(t.Context(), DumpOptions{Path: path, Start: 0x08000000, Size: 0x5000})

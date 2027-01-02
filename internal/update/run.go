@@ -25,10 +25,8 @@ type Options struct {
 
 func newUpdater() updater {
 	return updater{
-		discover:      device.Discover,
-		open:          device.Open,
+		link:          device.USB,
 		prepareLoader: mainloader.Prepare,
-		ensureIdle:    device.EnsureIdle,
 		out:           out.Stdout,
 	}
 }

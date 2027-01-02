@@ -95,18 +95,18 @@ func (b *bench) ops() chipOps {
 	at := device.Attachment{Kind: firmware.RF, Location: "port"}
 
 	return chipOps{
-		controller: controllerOps{
-			idle: func() error { return nil },
-			lock: func() (func(), error) { return func() {}, nil },
-			discover: func() (device.Attachment, error) {
+		lock: func() (func(), error) { return func() {}, nil },
+		link: device.Link{
+			Idle: func() error { return nil },
+			Discover: func() (device.Attachment, error) {
 				if b.inLoader {
 					return device.Attachment{}, device.ErrNotFound
 				}
 
 				return at, nil
 			},
-			open:  func(device.Attachment) (*device.Session, error) { return &device.Session{Close: func() {}}, nil },
-			probe: func(context.Context, *device.Session) (device.Identity, error) { return b.id, b.step("probe") },
+			Open:  func(device.Attachment) (*device.Session, error) { return &device.Session{Close: func() {}}, nil },
+			Probe: func(context.Context, *device.Session) (device.Identity, error) { return b.id, b.step("probe") },
 		},
 		findLoader: func() (string, error) { return "port", b.step("find") },
 		enter:      func(context.Context, *device.Session, device.Identity) error { return b.step("enter") },
@@ -338,7 +338,7 @@ func TestBackupAndRestart(t *testing.T) {
 
 func TestSameController(t *testing.T) {
 	old := device.Identity{Main: mainCurrent, SI: firmware.SI3518, Version: rfVersion, UID: [13]byte{7}, CRC: 5}
-	known := &chip{ctrl: &controller{id: old}}
+	known := &chip{ctrl: &device.Device{ID: old}}
 
 	updated := old
 	updated.SI = firmware.SI3605
@@ -369,7 +369,7 @@ func TestSameController(t *testing.T) {
 		}
 	}
 
-	if !errors.Is(sameController(known, other, 0), errOtherBoard) {
+	if !errors.Is(sameController(known, other, 0), device.ErrOtherDevice) {
 		t.Fatal("another board is not final")
 	}
 }

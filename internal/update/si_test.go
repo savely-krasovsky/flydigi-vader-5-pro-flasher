@@ -28,9 +28,12 @@ func TestSIDryRunAndGenericWriteRefused(t *testing.T) {
 	var log bytes.Buffer
 
 	u = updater{
-		discover: func() (device.Attachment, error) { return s.Attachment, nil },
-		open:     func(device.Attachment) (*device.Session, error) { return s, nil },
-		out:      &log,
+		link: device.Link{
+			Discover: func() (device.Attachment, error) { return s.Attachment, nil },
+			Open:     func(device.Attachment) (*device.Session, error) { return s, nil },
+			Probe:    device.Probe,
+		},
+		out: &log,
 	}
 	if err := u.run(t.Context(), img, false); err != nil {
 		t.Fatal(err)
@@ -40,7 +43,7 @@ func TestSIDryRunAndGenericWriteRefused(t *testing.T) {
 		t.Fatalf("dry run wrote more than identity queries: %s", log.String())
 	}
 
-	u.discover = func() (device.Attachment, error) { return device.Attachment{Kind: firmware.Dongle}, nil }
+	u.link.Discover = func() (device.Attachment, error) { return device.Attachment{Kind: firmware.Dongle}, nil }
 	if err := u.run(t.Context(), img, false); err == nil {
 		t.Fatal("receiver accepted for SI")
 	}
@@ -68,8 +71,11 @@ func TestSIDryRunChecksTheController(t *testing.T) {
 			var log bytes.Buffer
 
 			u := updater{
-				discover:      func() (device.Attachment, error) { return s.Attachment, nil },
-				open:          func(device.Attachment) (*device.Session, error) { return s, nil },
+				link: device.Link{
+					Discover: func() (device.Attachment, error) { return s.Attachment, nil },
+					Open:     func(device.Attachment) (*device.Session, error) { return s, nil },
+					Probe:    device.Probe,
+				},
 				out:           &log,
 				prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { t.Fatal("dry-run tried loader"); return nil, nil },
 				confirm:       func(*firmware.Image) error { t.Fatal("dry-run tried confirmation"); return nil },

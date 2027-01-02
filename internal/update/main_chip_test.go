@@ -59,7 +59,7 @@ func TestUpdateMain(t *testing.T) {
 		{"success", "", true, true},
 		{"same version", "", true, true},
 		{"reset error", "", true, true},
-		{"wrong board", "another board", true, true},
+		{"wrong board", "the board is not the same", true, true},
 		{"radio changed", "did not come back", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,29 +107,33 @@ func TestUpdateMain(t *testing.T) {
 				var log bytes.Buffer
 
 				u := updater{
-					out:      &log,
-					discover: func() (device.Attachment, error) { return s.Attachment, nil },
-					open: func(device.Attachment) (*device.Session, error) {
-						if !closed {
-							return s, nil
-						}
+					link: device.Link{
+						Discover: func() (device.Attachment, error) { return s.Attachment, nil },
+						Open: func(device.Attachment) (*device.Session, error) {
+							if !closed {
+								return s, nil
+							}
 
-						next, cfg, ota := currentSession(kind)
-						next.Close = func() {}
+							next, cfg, ota := currentSession(kind)
+							next.Close = func() {}
 
-						switch tc.name {
-						case "wrong board":
-							cfg.Replies[2] = testkit.Reply(4, 0x14, 0x20, 98)
-						case "radio changed":
-							ota.Replies[0][8]++
-						case "success":
-							h := cfg.Replies[1][1:]
-							h[16] = 0x29
-							h[31] = testkit.Checksum(h[2:31])
-						}
+							switch tc.name {
+							case "wrong board":
+								cfg.Replies[2] = testkit.Reply(4, 0x14, 0x20, 98)
+							case "radio changed":
+								ota.Replies[0][8]++
+							case "success":
+								h := cfg.Replies[1][1:]
+								h[16] = 0x29
+								h[31] = testkit.Checksum(h[2:31])
+							}
 
-						return next, nil
+							return next, nil
+						},
+						Idle:  func() error { return nil },
+						Probe: device.Probe,
 					},
+					out: &log,
 					prepareLoader: func(device.Attachment) (mainloader.Waiter, error) {
 						if tc.name == "no access" {
 							return nil, errors.New("denied")
@@ -137,7 +141,6 @@ func TestUpdateMain(t *testing.T) {
 
 						return w, nil
 					},
-					ensureIdle: func() error { return nil },
 					confirm: func(*firmware.Image) error {
 						if tc.name == "cancel" {
 							return errors.New("cancelled")
@@ -153,8 +156,9 @@ func TestUpdateMain(t *testing.T) {
 				}
 
 				if tc.name == "receiver" {
-					if closed || len(c.Writes)+len(p.Writes)+len(l.Writes) != 0 {
-						t.Fatal("receiver was accessed")
+					// Only the identity was asked for.
+					if len(c.Writes) != 2 || len(p.Writes) != 1 || len(l.Writes) != 0 {
+						t.Fatal("receiver was switched or written")
 					}
 
 					return
@@ -210,21 +214,24 @@ func TestUpdateLegacyMainWithoutModeAck(t *testing.T) {
 		var log bytes.Buffer
 
 		u := updater{
-			out:      &log,
-			discover: func() (device.Attachment, error) { return a, nil },
-			open: func(device.Attachment) (*device.Session, error) {
-				if !closed {
-					return s, nil
-				}
+			link: device.Link{
+				Discover: func() (device.Attachment, error) { return a, nil },
+				Open: func(device.Attachment) (*device.Session, error) {
+					if !closed {
+						return s, nil
+					}
 
-				next, _, _ := sessionWith(firmware.RF, 0x7228, 0x1048, 0)
-				next.Attachment = a
-				next.Close = func() {}
+					next, _, _ := sessionWith(firmware.RF, 0x7228, 0x1048, 0)
+					next.Attachment = a
+					next.Close = func() {}
 
-				return next, nil
+					return next, nil
+				},
+				Idle:  func() error { return nil },
+				Probe: device.Probe,
 			},
+			out:           &log,
 			prepareLoader: func(device.Attachment) (mainloader.Waiter, error) { return w, nil },
-			ensureIdle:    func() error { return nil },
 			confirm:       func(*firmware.Image) error { return nil },
 		}
 
